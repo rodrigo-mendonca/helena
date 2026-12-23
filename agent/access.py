@@ -213,6 +213,10 @@ class Identity:
         if not called and (self.person or self.asked):
             log("  [ignorado: voz sem permissão]")
             return False
+        if self.awaiting and time.time() < self.awaiting[1] and not self.person:
+            # Já explicou que falta a permissão: "pode falar" aqui seria um convite para ser ignorado.
+            say(f"{self.awaiting[0]} ainda não tem permissão. {listing(self.admins())}, se for você, pode falar.")
+            return False
         if name:                               # conhece, mas não foi liberada
             self.refuse(name, say)
             return False
@@ -447,8 +451,16 @@ class Identity:
     def known_seconds(self, name):
         return sum(x["s"] for x in self.people.all[name]["vozes"])
 
+    def misheard(self, name, voices):
+        """"Túlia" com a voz parecida com a da Júlia é a Júlia. Só vale entre quem não tem permissão: um engano não libera ninguém."""
+        close = [x for x, p in self.people.all.items() if self.role(x) == WAIT and p["vozes"] and fuzz.ratio(norm(x), norm(name)) >= 65
+                 and any(self.people.score(x, v) >= 0.25 for v in voices)]
+        if len(close) == 1:
+            log(f"  [nome parecido: {name} -> {close[0]}]")
+            return close[0]
+
     def register(self, name, voices, say):
-        old = self.people.find(name)
+        old = self.people.find(name) or self.misheard(name, voices)
         ids = {id(v[0]) for v in voices}
         voices = voices + [v for v in self.heard if id(v[0]) not in ids]
         if old and old == self.owner():

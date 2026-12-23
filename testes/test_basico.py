@@ -523,6 +523,39 @@ class Inatividade(unittest.TestCase):
             self.assertFalse(a.active)
 
 
+class SemPermissao(unittest.TestCase):
+    def setUp(self):
+        P = pessoas.People.__new__(pessoas.People)
+        P.lock, P.save, P.dry = threading.RLock(), lambda: None, True
+        voz = lambda *v: [{"s": 3.0, "v": list(v)}] * 4
+        P.all = {"Pedro": {"papel": "administrador", "notas": [], "vozes": voz(1, 0, 0)}, "Júlia": {"papel": "bloqueado", "notas": [], "vozes": voz(0, 1, 0)}}
+        a = self.a = principal.Agent.__new__(principal.Agent)
+        a.people, a.ui, a.extras, a.required, a.local, a.msg, a.voice, a.sure = P, None, mock.Mock(), True, False, 0, None, None
+        a.pending = None
+        a.reset_identity()
+        a.recent, a.active, self.out = None, True, []
+
+    def speak(self, text, v, called=False):
+        self.a.text = self.a.raw = text
+        self.out.clear()
+        ok = self.a.gate(norm(text), called, (np.array(v, np.float32) / np.linalg.norm(v), 2.0), self.out.append)
+        return ok, list(self.out)
+
+    def test_nome_parecido_nao_cria_outra_pessoa(self):
+        v = lambda *x: (np.array(x, np.float32) / np.linalg.norm(x), 2.0)
+        self.assertEqual(self.a.misheard("Túlia", [v(0, .4, 1)]), "Júlia")
+        self.assertIsNone(self.a.misheard("Túlia", [v(0, 0, 1)]))       # outra voz: é outra pessoa
+        self.assertIsNone(self.a.misheard("Pietro", [v(1, 0, 0)]))      # nunca vira quem tem permissão
+        self.a.register("Túlia", [v(0, .4, 1)], self.out.append)
+        self.assertEqual((sorted(self.a.people.all), self.a.role("Júlia")), (["Júlia", "Pedro"], "bloqueado"))
+
+    def test_nao_convida_para_ignorar(self):
+        self.assertIn("não posso atender", self.speak("apaga a luz", (0, 1, 0), True)[1][0])
+        self.assertEqual(self.speak("", (0, .3, 1), True), (False, ["Júlia ainda não tem permissão. Pedro, se for você, pode falar."]))
+        self.assertEqual(self.speak("apaga a luz", (0, 1, 0)), (False, []))
+        self.assertEqual(self.speak("apaga a luz", (1, 0, 0)), (True, []))      # o administrador continua sendo atendido
+
+
 class Voz(unittest.TestCase):
     def test_um_perfil_por_aparelho(self):
         P = pessoas.People.__new__(pessoas.People)
