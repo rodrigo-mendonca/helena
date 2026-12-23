@@ -21,6 +21,10 @@ MAKE = re.compile(r"^(?:(?:por favor|quero que voce|preciso que voce|voce pode|p
 VERB = r"(?:me )?(?:acend\w+|apag\w+|lig(?:a|ue|ar)|deslig\w+|abr(?:e|a|ir)|fech\w+|coloc\w+|poe|bota\w*|toc(?:a|ar)|toque|paus\w+|aument\w+|diminu\w+|abaix\w+|fal(?:a|e|ar)|diz|diga|dizer|cont(?:a|e|ar)|le|leia|mostr\w+|pesquis\w+|inici\w+|rod(?:a|ar)|execut\w+|bloque\w+|ajust\w+|limp\w+|ativ\w+)"
 
 
+# "daqui a 10 minutos": o "a 10" não é uma hora do dia
+LATER = re.compile(rf"\b(?:daqui(?: a)?|dentro de|em) (?P<n>meia hora|(?P<v>\d{{1,3}}|{W})(?P<m1> e meia)? (?P<u>minuto|hora)s?(?P<m2> e meia)?)\b")
+
+
 def value(w):
     return sum(int(x) if x.isdigit() else UNITS[x] for x in w.split(" e "))
 
@@ -36,7 +40,10 @@ def parse(text, now=None):
             piece = (" " if flat else "") + n
             flat += piece
             owner += [i] * len(piece)
-    if re.search(r"\b(?:timer|cronometro|temporizador|alarme|cancel\w+|quais|quando|se|quanto|que horas)\b", flat) or len(TIME.findall(flat)) != 1:
+    if re.search(r"\b(?:timer|cronometro|temporizador|alarme|cancel\w+|quais|quando|se|quanto|que horas)\b", flat):
+        return None
+    later = LATER.search(flat)
+    if len(TIME.findall(flat[:later.start()] + flat[later.end():] if later else flat)) != (0 if later else 1):
         return None
     gone = set()
 
@@ -45,7 +52,7 @@ def parse(text, now=None):
         if m:
             gone.update(range(*m.span()))
         return m
-    t = cut(TIME)
+    t = cut(LATER if later else TIME)
     weekdays = cut(WEEKDAYS)
     daily = not weekdays and cut(DAILY)
     weekly = not weekdays and not daily and cut(WEEKLY)
@@ -67,7 +74,12 @@ def parse(text, now=None):
     if not body:
         return None
     # --- horário
-    if t["x"]:
+    if later:
+        if weekdays or daily or weekly or once:
+            return None
+        n = 30 if t["n"] == "meia hora" else (value(t["v"]) + 0.5 * bool(t["m1"] or t["m2"])) * (60 if t["u"] == "hora" else 1)
+        out = {"minutes": n}
+    elif t["x"]:
         h, m, sure = (12 if t["x"] == "meio dia" else 0), 30 if t["xm"] else 0, True
     else:
         h, m, p = value(t["h"]), value(t["m"]) if t["m"] else 0, t["p"] or next((x for x in ("tarde", "noite") if once and x in once[0]), None)
@@ -76,16 +88,17 @@ def parse(text, now=None):
             h += 12
         elif p in ("noite", "madrugada") and h == 12:
             h = 0
-    if h > 23 or m > 59:
-        return None
-    at = now.replace(hour=h, minute=m, second=0, microsecond=0)
-    if once and re.search(r"\bamanha\b", once[0]):
-        at += timedelta(days=1)
-    elif not (weekdays or daily or weekly) and at <= now and not (once and "hoje" not in once[0]):
-        at = at + timedelta(hours=12) if not sure and h <= 11 and at + timedelta(hours=12) > now else at + timedelta(days=1)   # "às três", dito às 14h, é 15h
-        if once and at.date() != now.date():
-            return None                        # "hoje às 8", mas já passou: deixa o LLM perguntar
-    out = {"at": at.strftime("%Y-%m-%dT%H:%M"), "repeat": "weekdays" if weekdays else "daily" if daily else "weekly" if weekly else None}
+    if not later:
+        if h > 23 or m > 59:
+            return None
+        at = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        if once and re.search(r"\bamanha\b", once[0]):
+            at += timedelta(days=1)
+        elif not (weekdays or daily or weekly) and at <= now and not (once and "hoje" not in once[0]):
+            at = at + timedelta(hours=12) if not sure and h <= 11 and at + timedelta(hours=12) > now else at + timedelta(days=1)   # "às três", dito às 14h, é 15h
+            if once and at.date() != now.date():
+                return None                        # "hoje às 8", mas já passou: deixa o LLM perguntar
+        out = {"at": at.strftime("%Y-%m-%dT%H:%M"), "repeat": "weekdays" if weekdays else "daily" if daily else "weekly" if weekly else None}
     if ask:
         body = re.sub(r"^(?:de|do|da|dos|das|sobre|para|pra|pro) (?!mim\b)", "", body, flags=re.I)
         return {**out, "text": body}

@@ -15,6 +15,11 @@ STOP = {"para", "pare", "cancela", "silencio", "chega", "nada", "deixa", "para d
         "pa", "parar", "parou", "para ai", "para para", "espera", "espera ai", "calma", "quieta", "chega chega"}
 
 
+# "Obrigado" sozinho encerra. Com um pedido junto ("obrigado, agora apaga a luz"), não.
+THANKS = re.compile(r"(?:(?:ah|ok|okay|ta|ta bom|ta bem|ta certo|esta bem|esta bom|certo|beleza|perfeito|otimo|legal|entendi|tudo bem|isso|so isso|era isso|era so isso|nao|muito|muitissimo|entao|valeu) )*"
+                    r"(?:(?:muito )?(?:obrigad[oa]|brigad[oa]|agradecid[oa])|valeu)(?: (?:mesmo|viu|demais|por enquanto|por tudo|pela ajuda|ta|tchau|valeu|muito obrigad[oa]))*")
+
+
 def like(n, options):
     """Aceita pequenos erros de transcrição em palavras soltas ("seminar" por "terminar")."""
     return n in options or len(n) >= 6 and any(len(o) >= 6 and fuzz.ratio(n, o) >= 80 for o in options)
@@ -294,6 +299,9 @@ class Agent(Calling, Identity):
                     return said
             if not n or n in STOP:
                 return said
+            if self.thanks(n):                 # digitado na tela
+                self.close(say, "De nada")
+                return said
             if n in ("modo jogo", "ativa modo jogo", "ativar modo jogo", "liga o modo jogo"):
                 self.game_mode(True)
                 return said
@@ -342,7 +350,8 @@ class Agent(Calling, Identity):
             say(f"Quer mesmo {c.what}? Diga confirmo ou não.")
         except Exception as e:
             log("  ERRO:", repr(e))
-            say("Tive um problema com o modelo de linguagem. Pode repetir?" if "Ollama" in str(e) else "Tive um problema: " + str(e)[:120])
+            say("Tive um problema com o modelo de linguagem. Pode repetir?" if "Ollama" in str(e) else "Tive um problema: " + str(e)[:120]
+                if isinstance(e, RuntimeError) else "Tive um problema aqui dentro. Já anotei no registro.")
         return said
 
     def run_steps(self, steps, say, cancelled=lambda: False, tell=False):
@@ -375,9 +384,13 @@ class Agent(Calling, Identity):
     def trace(self):
         return self.ha.trace + self.pc.trace + self.extras.trace
 
-    def close(self, say):
+    def thanks(self, n):
+        """Agradeceu e pronto. No meio de um cadastro, de um chamado ou de um recado, é só uma resposta."""
+        return bool(THANKS.fullmatch(n)) and not (self.naming or self.calling or self.relay)
+
+    def close(self, say, bye="Até mais"):
         self.pending, self.active = None, False
-        say(f"Até mais, {self.person}." if self.person else "Até mais.")
+        say(f"{bye}, {self.person}." if self.person else f"{bye}.")
         self.reset_identity()
         self.calling = self.guest = self.relay = None
         log(f"[sessão encerrada; diga {CFG['ativacao']['nomes'][0]} para voltar]")
@@ -458,9 +471,9 @@ class Agent(Calling, Identity):
                     log(f"\n> {f'[{self.room}] ' if self.room else ''}{text}   [voz->texto {time.time() - t0:.2f}s]")
                     if self.ui:
                         self.ui.heard(t0, text)
-                    if like(n, END):
+                    if like(n, END) or self.thanks(n):
                         interrupt()
-                        self.close(self.speaker.say)
+                        self.close(self.speaker.say, "De nada" if self.thanks(n) else "Até mais")
                         continue
                     if named and not self.active:
                         self.active = True

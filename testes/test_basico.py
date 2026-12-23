@@ -6,7 +6,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-from agent import audio, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa
+from agent import agenda, audio, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa, ui
+from agent import __main__ as principal
 from agent.common import merge, norm
 from agent.fila import Line, Own
 from agent.people import parse_name
@@ -354,6 +355,30 @@ class Sensores(unittest.TestCase):
         self.assertEqual(ask("A janela do banheiro está aberta?"), "Não tenho sensor de porta nem de janela no Banheiro.")
         for s in ("Fecha a porta da sala", "Me avisa quando a porta da sala for aberta", "A persiana está aberta?"):
             self.assertIsNone(ask(s), s)
+
+    def test_a_tela_nao_atrapalha(self):
+        got = []
+        target = mock.Mock()
+        target.call = lambda name, args, confirmed=False, raw=False: got.append(raw) or (True, "ok")
+        u = ui.UI.__new__(ui.UI)
+        u.a, u.acts, u.emit, u.did = mock.Mock(serving=None), 0, mock.Mock(), mock.Mock()
+        u._watch(target)
+        self.assertEqual(target.call("homeassistant__GetLiveContext", {}, raw=True), (True, "ok"))
+        self.assertEqual(got, [True])
+
+    def test_obrigado_encerra(self):
+        for s in ("Obrigado.", "Muito obrigada!", "Tá bom, obrigado.", "Valeu!", "Obrigado, viu?", "Era só isso, obrigado.", "Ok, muito obrigado mesmo"):
+            self.assertTrue(principal.THANKS.fullmatch(norm(s)), s)
+        for s in ("Obrigado, agora apaga a luz.", "Fala obrigado para a Júlia", "Não", "Tá bom", "Isso"):
+            self.assertFalse(principal.THANKS.fullmatch(norm(s)), s)
+
+    def test_daqui_a_pouco(self):
+        now = pesquisa.datetime(2026, 5, 20, 20, 0)
+        P = lambda s: agenda.parse(s, now)
+        self.assertEqual(P("Me lembra de tirar o lixo daqui a 10 minutos."), {"minutes": 10, "text": "tirar o lixo"})
+        self.assertEqual(P("Daqui a uma hora e meia me lembra de desligar o forno"), {"minutes": 90, "text": "desligar o forno"})
+        self.assertEqual(P("Em meia hora apaga a luz do quarto"), {"minutes": 30, "commands": ["apaga a luz do quarto"]})
+        self.assertEqual(P("Me lembra de tirar o lixo às 10 da noite")["at"], "2026-05-20T22:00")
 
     def test_consulta_enxuta(self):
         out = ha.brief(json.dumps({"result": self.HOUSE}))

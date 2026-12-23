@@ -75,14 +75,16 @@ class Fast:
         t = norm(text)
         for _ in range(3):
             t = re.sub(FILLER, "", t).strip()
+        if t and (run := self._openings(t)):
+            return run
         if not t or re.search(r"\b(nao|se|quando|depois|daqui|exceto|menos|todas|todos|tudo)\b", t) and not t.startswith("minimiza"):
             return None
-        return self._info(t) or self._openings(t) or self._camera(t) or self._alexa(text) or self._home(t) or self._pc(t)
+        return self._info(t) or self._camera(t) or self._alexa(text) or self._home(t) or self._pc(t)
 
     def _openings(self, t):
         """"Quais portas estão abertas?": pelos sensores e fechaduras da casa toda. O modelo olhava só as fechaduras."""
         if not re.search(r"\b(?:portas?|janelas?|portao|portoes)\b", t) or not re.search(r"\b(?:abert[ao]s?|fechad[ao]s?|trancad[ao]s?|destrancad[ao]s?|sensor(?:es)?|acesso)\b", t) \
-                or re.search(r"\b(?:avis\w+|quando|caso|lembr\w+|abr[aei]r?|fech(?:a|e|ar)|tranc(?:a|e|ar)|persianas?|cortinas?|luz(?:es)?|camera|e (?:a|as|o|os) (?!janelas?|portas?|port))\b", t):
+                or re.search(r"\b(?:avis\w+|quando|caso|depois|daqui|lembr\w+|abr[aei]r?|fech(?:a|e|ar)|tranc(?:a|e|ar)|persianas?|cortinas?|luz(?:es)?|camera|e (?:a|as|o|os) (?!janelas?|portas?|port))\b", t):
             return None
         kinds = [k for k in ("porta", "janela", "porta(?:o|oes)") if re.search(rf"\b{k}s?\b", t)]
         if "porta" in kinds and not re.search(r"\bportas? d[aeo]\b", t):

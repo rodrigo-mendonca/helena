@@ -193,13 +193,13 @@ class UI:
     def _watch(self, target):
         real = target.call
 
-        def call(name, args, *rest):
+        def call(name, args, *rest, **more):
             ui = self.whose()
             ui.acts += 1
             me = ui.acts
             ui.emit({"act": {"id": me, "text": describe(name, args).removeprefix(DID.get(name.split("__")[-1], name)).strip(" ·"), **action(name, args)}})
             try:
-                ok, out = real(name, args, *rest)
+                ok, out = real(name, args, *rest, **more)
             except Exception as e:
                 ask = type(e).__name__ == "NeedConfirm"
                 ui.emit({"act": {"id": me, "ok": "ask" if ask else False}})
