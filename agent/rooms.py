@@ -50,6 +50,17 @@ def code():
     return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
 
+def compose():
+    """O satelite/compose.yaml já com o código e uma senha para a página, pronto para importar no servidor."""
+    t = (ROOT / "satelite/compose.yaml").read_text(encoding="utf-8")
+    password = hashlib.sha256(("pagina " + keys()["senha"]).encode()).hexdigest()[:10]
+    for k, v in (("HELENA_CODIGO", code()), ("HELENA_SENHA", password)):
+        t = t.replace(f'{k}: ""', f'{k}: "{v}"')
+    f = ROOT / "dados/servidor.yaml"
+    f.write_text(t, encoding="utf-8")
+    return f, password
+
+
 class Wire:
     """Conexão cifrada usada por duas threads, uma lê e a outra escreve. O OpenSSL não permite as duas ao mesmo tempo."""
 
@@ -325,6 +336,7 @@ class Server:
         """Abre as instruções com o comando já pronto para o aparelho."""
         f = ROOT / "dados/conectar.txt"
         user = "pi@raspberrypi.local"
+        server, password = compose()
         f.write_text(f"""CONECTAR OUTRO APARELHO
 
 O código é uma senha: não o envie a ninguém de fora da casa. Ele vale só na rede desta casa.
@@ -344,6 +356,14 @@ ECHO SHOW DESBLOQUEADO, TABLET OU CELULAR ANDROID 8 OU MAIS NOVO (mostra a {NOME
 
 1. Instale o Helena.apk no aparelho e abra.
 2. Cole o código acima e diga em que cômodo ele fica.
+
+------------------------------------------------------------
+SERVIDOR COM ZIMAOS, CASAOS OU DOCKER (microfone e caixa USB ligados nele)
+
+1. No ZimaOS: + > Install a customized app > Import > Docker Compose. Cole o conteúdo deste arquivo, que já tem o código:
+   {server}
+2. Troque HELENA_SALA pelo nome do cômodo e instale.
+3. Para ver a {NOME}, abra o aplicativo no ZimaOS. Senha da página: {password}
 
 ------------------------------------------------------------
 RASPBERRY PI OU OUTRO LINUX (com --tela, mostra a {NOME}; sem --tela, só microfone e som)

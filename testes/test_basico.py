@@ -281,5 +281,36 @@ class Texto(unittest.TestCase):
             self.assertEqual(parse_name(said), name, said)
 
 
+class Servidor(unittest.TestCase):
+    """O container (satelite/container.py) escolhe as placas pela saída do arecord e do aplay."""
+    LIST = """**** List of CAPTURE Hardware Devices ****
+card 0: PCH [HDA Intel PCH], device 0: ALC897 Analog [ALC897 Analog]
+  Subdevices: 1/1
+card 2: Device [USB PnP Sound Device], device 0: USB Audio [USB Audio]
+  Subdevices: 1/1
+"""
+
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "satelite"))
+        with mock.patch.dict(sys.modules, {"sounddevice": mock.MagicMock()}):
+            import container
+        self.c = container
+
+    def test_compose(self):
+        root = Path(__file__).resolve().parent.parent
+        text = (root / "satelite/compose.yaml").read_text(encoding="utf-8")
+        self.assertIn(f'version: "{(root / "VERSAO").read_text().strip()}"', text)
+        for k in ("HELENA_CODIGO", "HELENA_SENHA"):          # o principal preenche estes dois
+            self.assertEqual(text.count(f'{k}: ""'), 1)
+
+    def test_usb_primeiro(self):
+        found = self.c.cards(self.LIST, usb=lambda n: n == 2)
+        self.assertEqual([(x["card"], x["dev"]) for x in found], [(2, 0), (0, 0)])
+        self.assertEqual(self.c.choose(found, "")["card"], 2)
+        self.assertEqual(self.c.choose(found, "alc897")["card"], 0)
+        self.assertIsNone(self.c.choose(found, "jabra"))
+        self.assertIsNone(self.c.choose(self.c.cards(""), ""))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,23 @@ permissions:
   contents: write
   actions: read
 jobs:
+  container:
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publicar a imagem do servidor (x86 e ARM)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/helena-sala"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --push -t "$image:${GITHUB_REF_NAME#v}" -t "$image:latest" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" satelite
   compilar:
     runs-on: windows-latest
     steps:

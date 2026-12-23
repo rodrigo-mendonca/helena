@@ -10,6 +10,7 @@ import sounddevice as sd
 
 RATE, FRAME = 16000, 1280                      # 80 ms
 HEAD = struct.Struct("<cI")
+MIC_RATES, OUT_RATES = (RATE, 48000), (24000, 48000)      # a primeira que o aparelho aceitar
 
 
 class Wire:
@@ -217,10 +218,16 @@ class Room:
         self.name, self.dev = a.sala, (find(a.microfone, "input"), find(a.caixa, "output"))
         self.q, self.echo = queue.Queue(60), Echo()
         self.play, self.lock, self.on = deque(), threading.Lock(), False
-        self.rin, self.rout = pick("input", self.dev[0], (RATE, 48000)), pick("output", self.dev[1], (24000, 48000))
+        self.rin, self.rout, self.heard = pick("input", self.dev[0], MIC_RATES), pick("output", self.dev[1], OUT_RATES), 0.0
 
     # --- som
+    def renew(self):
+        """Enxerga microfone ou caixa religados."""
+        sd._terminate()
+        sd._initialize()
+
     def mic(self, data, *_):
+        self.heard = time.time()
         if not self.on:
             return
         x = fit(np.frombuffer(bytes(data), np.int16), self.rin, RATE)
@@ -295,16 +302,19 @@ class Room:
         while True:
             s = None
             try:
-                self.rin, self.rout = pick("input", self.dev[0], (RATE, 48000)), pick("output", self.dev[1], (24000, 48000))
+                self.rin, self.rout = pick("input", self.dev[0], MIC_RATES), pick("output", self.dev[1], OUT_RATES)
                 block, using, looked = FRAME * self.rin // RATE, defaults(), time.time()
                 s = self.connect()
                 with sd.RawInputStream(self.rin, block, dtype="int16", channels=1, device=self.dev[0], callback=self.mic), \
                         sd.RawOutputStream(self.rout, self.rout // 50, dtype="int16", channels=1, device=self.dev[1], callback=self.speaker):
+                    self.heard = time.time()
                     while True:
                         k, n = HEAD.unpack(self.read(s, HEAD.size))
                         d = self.read(s, n)
                         if k == b"N":
                             raise Refused("o código não vale mais; pegue outro no computador principal")
+                        if k == b"P" and time.time() - self.heard > 8:
+                            raise OSError("o microfone parou (foi desligado da USB?)")
                         if k == b"P" and None in self.dev and time.time() - looked > 3:
                             looked, now = time.time(), defaults()
                             if using and now and now != using:
@@ -333,8 +343,7 @@ class Room:
                 while not self.q.empty():
                     self.q.get_nowait()
             time.sleep(3)
-            sd._terminate()                    # enxerga microfone ou caixa religados
-            sd._initialize()
+            self.renew()
 
 
 def test(a):

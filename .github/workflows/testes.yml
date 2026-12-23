@@ -3,6 +3,13 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f satelite/compose.yaml config -q
+      - run: docker build -t helena-sala satelite
+      - run: docker run --rm --cap-drop ALL helena-sala python -c "import container; from livekit import rtc; rtc.AudioProcessingModule(echo_cancellation=True); print(container.sound())"
   testes:
     runs-on: windows-latest
     steps:

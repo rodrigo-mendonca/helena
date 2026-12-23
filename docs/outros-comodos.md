@@ -1,4 +1,4 @@
-# Outros aparelhos: computador convidado, Raspberry Pi e Android
+# Outros aparelhos: computador convidado, Raspberry Pi, servidor e Android
 
 Outro aparelho da casa pode mostrar a Helena, ouvir e falar. O computador **principal** faz todo o trabalho e precisa estar ligado, com ela aberta.
 
@@ -24,6 +24,28 @@ O ícone perto do relógio abre a tela, troca o código, liga junto com o Window
 - Copie os arquivos e rode o comando que o principal mostra. Com `--tela`, ela abre em tela cheia quando o aparelho liga; sem isso, fica só o som. F11 sai da tela cheia.
 - Se o desenho ficar pesado, ela diminui a qualidade sozinha.
 - Prefira um microfone com cancelamento de eco (viva-voz USB, por exemplo).
+
+## Servidor com ZimaOS, CasaOS ou Docker
+O microfone e a caixa USB ficam ligados no servidor, e ela roda nele em um container leve, sem placa de vídeo. **Ainda não foi testado em um ZimaOS de verdade.**
+
+1. Ligue o microfone e a caixa no servidor.
+2. No principal, abra **Conectar outro aparelho...**. Ele cria o `dados/servidor.yaml`, já com o código e a senha da página. É secreto como o código.
+3. No ZimaOS: **+** > **Install a customized app** > **Import** > **Docker Compose**. Cole o conteúdo, troque `HELENA_SALA` pelo cômodo e instale.
+4. Abra o aplicativo para vê-la no navegador e digite a senha.
+
+| Variável | Para quê |
+|---|---|
+| `HELENA_CODIGO` | código do principal |
+| `HELENA_SALA` | cômodo, igual ao do Home Assistant |
+| `HELENA_SENHA` | senha da página, 6 letras ou mais; vazia, a página fica desligada |
+| `HELENA_MICROFONE`, `HELENA_CAIXA` | parte do nome do aparelho; vazio usa o USB |
+| `HELENA_VOLUME`, `HELENA_GANHO` | volume da caixa e do microfone, de 0 a 100 |
+
+- **Não ouve ou não fala:** veja o registro do container. Ele mostra as placas que encontrou. Se não aparecer nenhuma, rode `ls /dev/snd` no terminal do servidor: sem resultado, o sistema não reconheceu o aparelho.
+- **Caixa por Bluetooth ou P2:** só funciona se o servidor a mostrar como placa de som do Linux (ALSA).
+- Outro programa usando a mesma placa (Plex, Roon) impede a Helena de usá-la.
+- A página abre em `http://`, sem cifra: use só na rede de casa e não abra a porta 8765 para a internet. O som e a conversa até o principal vão cifrados.
+- Sem publicação da imagem, dá para montá-la no servidor: `docker build -t ghcr.io/rodrigo-mendonca/helena-sala:latest satelite`.
 
 ## Echo Show, tablet ou celular Android
 **Ainda não foi testado em um aparelho de verdade.** O aplicativo é o `Helena.apk`, para Android 8 ou mais novo.

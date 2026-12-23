@@ -32,6 +32,7 @@ As permissões e confirmações ficam no código (`agent/access.py`, `agent/ha.p
 | `agent/deskdive.py` | visão da tela e clique visual pelo DeskDive (pergunte "está com acesso ao DeskDive?" para ela testar) |
 | `web/` | tela: `personagem.js` (3D), `corpo.js`, `acoes.js` (gestos), `vida.js` (clima e festas) |
 | `android/` | aplicativo do Echo Show, tablets e celulares, em Java |
+| `satelite/container.py`, `Dockerfile`, `compose.yaml` | o mesmo programa de sala, em container para servidores |
 | `satelite/` | programa do computador convidado e do Raspberry |
 
 ## Os cérebros

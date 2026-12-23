@@ -1,0 +1,47 @@
+# Helena em um servidor com ZimaOS, CasaOS ou Docker. Preencha as três primeiras variáveis.
+name: helena
+services:
+  helena:
+    image: ghcr.io/rodrigo-mendonca/helena-sala:latest
+    container_name: helena
+    restart: unless-stopped
+    environment:
+      HELENA_CODIGO: ""
+      HELENA_SALA: "Sala"
+      HELENA_SENHA: ""
+      HELENA_MICROFONE: ""
+      HELENA_CAIXA: ""
+      HELENA_VOLUME: "80"
+      HELENA_GANHO: "80"
+    ports:
+      - target: 8765
+        published: "8765"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /dev/snd
+        target: /dev/snd
+    device_cgroup_rules:
+      - "c 116:* rmw"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+x-casaos:
+  id: io.github.rodrigo-mendonca.helena
+  main: helena
+  index: /
+  port_map: "8765"
+  scheme: http
+  icon: https://raw.githubusercontent.com/rodrigo-mendonca/helena/main/web/logo.svg
+  category: Home
+  version: "0.3.0"
+  architectures:
+    - amd64
+    - arm64
+  title:
+    en_US: Helena
+    pt_BR: Helena
+  tagline:
+    en_US: Voice assistant, guest device
+    pt_BR: Assistente de voz, aparelho convidado
