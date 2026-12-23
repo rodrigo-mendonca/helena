@@ -46,6 +46,9 @@ O programa ainda não tem assinatura digital, então o Windows pode mostrar um a
 
 Se o cérebro escolhido não estiver no PC, a janela instala e abre o login. Para mudar algo depois: ícone perto do relógio > **Configurar de novo...**. Para remover: **Configurações do Windows > Aplicativos**.
 
+## Assinatura e privacidade
+Veja a [política de assinatura (code signing policy)](docs/assinatura.md) e a [política de privacidade](PRIVACIDADE.md). O projeto não recebe nenhum dado seu.
+
 ## Compilar
 Com [Python 3.11](https://www.python.org/downloads/) e Git, na pasta do projeto:
 ```
@@ -62,7 +65,8 @@ Isso gera o `dist/Helena.exe`. O compilador já vem no Windows. O exe tem cerca 
 | [Outros cômodos](docs/outros-comodos.md) | Raspberry Pi |
 | [Problemas comuns](docs/problemas.md) | quando algo não funciona |
 | [Por dentro](docs/arquitetura.md) | como o código se organiza |
-| [Segurança e privacidade](SECURITY.md) | o que sai do computador |
+| [Segurança](SECURITY.md) | limites da voz e cuidados |
+| [Privacidade](PRIVACIDADE.md) | o que sai do computador |
 
 ## Licença
 Código sob [MIT](LICENSE). Modelos, vozes e personagem têm licenças próprias, listadas em [CREDITOS.md](CREDITOS.md). **A voz natural só pode ser usada sem fins comerciais.**

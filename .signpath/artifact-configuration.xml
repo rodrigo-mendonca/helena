@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cópia do que fica configurado na SignPath: só aceita o Helena.exe deste projeto, com o número da versão certo. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Helena.exe" product-name="Helena" product-version="${version}">
+      <authenticode-sign description="Helena, assistente de voz" description-url="https://github.com/rodrigo-mendonca/helena" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

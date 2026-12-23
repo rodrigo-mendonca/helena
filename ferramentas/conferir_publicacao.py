@@ -44,8 +44,15 @@ def mine():
     return {k: v for k, v in out.items() if len(k) > 2}
 
 
+def owner():
+    """O dono do repositório no GitHub já é público: aparece no endereço do projeto."""
+    r = subprocess.run(["git", "config", "remote.origin.url"], cwd=ROOT, capture_output=True, text=True)
+    m = re.search(r"github\.com[:/]([\w-]+)/", r.stdout)
+    return m[1] if m else None
+
+
 def main():
-    words, bad, total, names = mine(), [], 0, files()
+    words, bad, total, names, public = mine(), [], 0, files(), owner()
     for name in names:
         f = ROOT / name
         size = f.stat().st_size
@@ -58,6 +65,7 @@ def main():
         if b"\0" in raw[:8000] or name in ("web/vendor.js", "ferramentas/conferir_publicacao.py"):
             continue
         for i, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1):
+            line = line.replace(public, "") if public else line
             for w, why in words.items():
                 if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", line, re.I):
                     bad.append(f"{name}:{i}: {why}")

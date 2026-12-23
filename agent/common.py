@@ -1,6 +1,7 @@
 import os, re, time, tomllib, unicodedata
 from pathlib import Path
 
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")     # nada de estatísticas de uso para terceiros
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL = ROOT / "config.local.toml"            # o que é seu: endereço da casa, nomes, gostos. Fica fora do Git.
 

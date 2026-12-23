@@ -4,6 +4,7 @@ on:
     tags: ["v*"]
 permissions:
   contents: write
+  actions: read
 jobs:
   compilar:
     runs-on: windows-latest
@@ -17,7 +18,40 @@ jobs:
       - name: A tag e o arquivo VERSAO devem ser iguais
         shell: bash
         run: test "v$(tr -d '\r\n' < VERSAO)" = "$GITHUB_REF_NAME"
-      - run: python -X utf8 ferramentas/compilar.py
+      - id: compilar
+        shell: bash
+        run: |
+          python -X utf8 ferramentas/compilar.py
+          echo "versao=$(tr -d '\r\n' < VERSAO)" >> "$GITHUB_OUTPUT"
+      # Assinatura pela SignPath: só liga quando a variável SIGNPATH_ORGANIZACAO existir (docs/assinatura.md)
+      - id: enviar
+        if: vars.SIGNPATH_ORGANIZACAO != ''
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: sem-assinatura
+          path: dist/Helena.exe
+      - name: Assinar (espera a aprovação)
+        if: vars.SIGNPATH_ORGANIZACAO != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZACAO }}
+          project-slug: helena
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.enviar.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: assinado
+          parameters: |
+            version: "${{ steps.compilar.outputs.versao }}"
+      - name: Conferir a assinatura
+        if: vars.SIGNPATH_ORGANIZACAO != ''
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature assinado/Helena.exe
+          if ($s.Status -ne 'Valid') { throw "Assinatura: $($s.Status)" }
+          Copy-Item assinado/Helena.exe dist/Helena.exe -Force
+          python -X utf8 ferramentas/compilar.py --so-hash
       - name: Publicar
         shell: bash
         env:

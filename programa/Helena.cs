@@ -50,6 +50,7 @@ static class Helena
                 try { first = mine.WaitOne(0); } catch (AbandonedMutexException) { first = true; }
                 if (!first || Running())
                 {
+                    if (!portable && Installed() == null) { Tell("Já existe uma assistente aberta, de outra pasta. Feche-a antes de instalar: ícone perto do relógio > Sair."); return 1; }
                     if (!portable && Installed() != null && Current > Installed())
                     {
                         if (!Ask("A assistente está aberta. Fechar para atualizar da versão " + Installed().ToString(3) + " para a " + Current.ToString(3) + "?")) return 0;
@@ -66,6 +67,7 @@ static class Helena
                     if (!first) try { first = mine.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }
                     if (!first) return 1;
                 }
+                if (!portable && Installed() == null && !Instalar.Accepted()) return 0;
                 try { Application.Run(new Janela(portable, configure, args.Contains("--inicio"))); }
                 finally { mine.ReleaseMutex(); }
             }
@@ -227,6 +229,7 @@ static class Helena
         var i = new ProcessStartInfo(exe, args) { WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = hidden };
         foreach (string x in new[] { "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP" }) i.EnvironmentVariables.Remove(x);
         i.EnvironmentVariables["PYTHONUTF8"] = i.EnvironmentVariables["PYTHONUNBUFFERED"] = i.EnvironmentVariables["PYTHONNOUSERSITE"] = "1";
+        i.EnvironmentVariables["HF_HUB_DISABLE_TELEMETRY"] = i.EnvironmentVariables["DO_NOT_TRACK"] = "1";
         i.EnvironmentVariables["HELENA_PAI"] = Process.GetCurrentProcess().Id.ToString();
         if (hidden)
         {
