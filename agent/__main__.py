@@ -342,7 +342,7 @@ class Agent(Calling, Identity):
             say(f"Quer mesmo {c.what}? Diga confirmo ou não.")
         except Exception as e:
             log("  ERRO:", repr(e))
-            say("Tive um problema: " + str(e)[:120])
+            say("Tive um problema com o modelo de linguagem. Pode repetir?" if "Ollama" in str(e) else "Tive um problema: " + str(e)[:120])
         return said
 
     def run_steps(self, steps, say, cancelled=lambda: False, tell=False):

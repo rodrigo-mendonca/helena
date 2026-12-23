@@ -111,7 +111,7 @@ def parse(deltas, names):
 
 
 class Ollama:
-    local, name = True, "Ollama"
+    local, name, base = True, "Ollama", 0
 
     def __init__(self):
         import httpx
@@ -124,9 +124,10 @@ class Ollama:
 
     def warm(self, system, tools):
         """Carrega o modelo e deixa instruções e ferramentas no cache de prefixo."""
-        self.http.post("/api/chat", json={**self.body(
+        r = self.http.post("/api/chat", json={**self.body(
             [{"role": "system", "content": system}, {"role": "user", "content": "oi"}], num_predict=1),
             "tools": tools, "stream": False}, timeout=400).raise_for_status()
+        self.base = r.json().get("prompt_eval_count") or self.base   # quanto as instruções e ferramentas já ocupam
 
     def unload(self):
         self.http.post("/api/generate", json={"model": C["modelo"], "keep_alive": 0}).raise_for_status()

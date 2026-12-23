@@ -2,6 +2,8 @@
 import re, time
 from rapidfuzz import fuzz, process
 from .common import CFG, NOME, norm
+from .ha import OPENING, devices
+from .interfone import at
 from .llm import ABLE, SCENE
 
 ON, OFF = r"(?:liga|ligar|ligue|acende|acender|acenda)", r"(?:desliga|desligar|desligue|apaga|apagar|apague)"
@@ -75,7 +77,58 @@ class Fast:
             t = re.sub(FILLER, "", t).strip()
         if not t or re.search(r"\b(nao|se|quando|depois|daqui|exceto|menos|todas|todos|tudo)\b", t) and not t.startswith("minimiza"):
             return None
-        return self._info(t) or self._camera(t) or self._alexa(text) or self._home(t) or self._pc(t)
+        return self._info(t) or self._openings(t) or self._camera(t) or self._alexa(text) or self._home(t) or self._pc(t)
+
+    def _openings(self, t):
+        """"Quais portas estão abertas?": pelos sensores e fechaduras da casa toda. O modelo olhava só as fechaduras."""
+        if not re.search(r"\b(?:portas?|janelas?|portao|portoes)\b", t) or not re.search(r"\b(?:abert[ao]s?|fechad[ao]s?|trancad[ao]s?|destrancad[ao]s?|sensor(?:es)?|acesso)\b", t) \
+                or re.search(r"\b(?:avis\w+|quando|caso|lembr\w+|abr[aei]r?|fech(?:a|e|ar)|tranc(?:a|e|ar)|persianas?|cortinas?|luz(?:es)?|camera|e (?:a|as|o|os) (?!janelas?|portas?|port))\b", t):
+            return None
+        kinds = [k for k in ("porta", "janela", "porta(?:o|oes)") if re.search(rf"\b{k}s?\b", t)]
+        if "porta" in kinds and not re.search(r"\bportas? d[aeo]\b", t):
+            kinds.append("porta(?:o|oes)")     # "quais portas" inclui os portões
+
+        def run():
+            ok, text = self.ha.call("homeassistant__GetLiveContext", {"domain": ["binary_sensor", "lock"]}, raw=True)
+            L = []
+            for d in devices(text) if ok else ():
+                if d["domain"] == "lock" or d["class"] in OPENING:
+                    name = next((n for n in reversed(d["names"]) if re.match(r"(?:porta|janela|portao)\b", norm(n))), d["names"][-1])
+                    if any(re.search(rf"\b{k}\b", norm(name)) for k in kinds):
+                        L.append((name[0].lower() + name[1:], d))
+            if not L:
+                return "Não achei sensores de portas ou janelas na casa."
+            generic = {"porta", "janela", "portao", "sensor", "a", "o", "da", "do", "de"}
+            asked = set(t.split())
+            here = [(n, d) for n, d in L if (set(norm(n).split()) - generic) & asked or d["area"] and norm(d["area"]) in t]
+            if not here and (room := next((a for k, a in self.areas.items() if re.search(rf"\b{re.escape(k)}\b", t)), None)):
+                return f"Não tenho sensor de porta nem de janela {at(room)}."
+            L = here or L
+            the = lambda n: ("o " if norm(n).startswith("portao") else "a ") + n
+            both = lambda x: ", ".join(x[:-1]) + " e " + x[-1] if x[1:] else x[0]
+            is_ = lambda x, w: f"{both([the(n) for n in x])} {'estão' if x[1:] else 'está'} {w}{'o' if any(norm(n).startswith('portao') for n in x) else 'a'}{'s' if x[1:] else ''}"
+            up = lambda s: s[0].upper() + s[1:] + "."
+            pick = lambda *s: list(dict.fromkeys(n for n, d in L if (d["domain"], d["state"]) in s))
+            opened = pick(("binary_sensor", "on"), ("lock", "open"))
+            shut = pick(("binary_sensor", "off"))
+            free, locked = pick(("lock", "unlocked")), pick(("lock", "locked"))
+            lost = [n for n in pick(("binary_sensor", "unavailable"), ("lock", "unavailable"), ("binary_sensor", "unknown"), ("lock", "unknown"))]
+            out = []
+            if "tranc" in t:
+                out += [up(is_(free, "destrancad"))] if free else []
+                out += [up(is_(locked, "trancad"))] if locked else []
+            if opened:
+                out.append(up(is_(opened, "abert")))
+            if not here and "tranc" not in t:
+                out += [up(is_(free, "destrancad"))] if free else []
+                out.append("O resto está fechado." if opened else "Está tudo fechado.")
+            elif here:
+                out += [up(is_(shut, "fechad"))] if shut else []
+                out += [up(is_(locked, "trancad"))] if locked and "tranc" not in t and not opened else []
+            if lost:
+                out.append("Sem resposta do sensor: " + both(lost) + ".")
+            return " ".join(out)
+        return run
 
     def _camera(self, t):
         """"Mostra a câmera da rua": ao vivo no chat. "Foto da câmera da rua": foto no chat, e conta o que aparece."""

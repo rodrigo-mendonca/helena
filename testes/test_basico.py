@@ -1,12 +1,12 @@
 """Testes que não precisam de placa de vídeo, microfone nem Home Assistant: python -m unittest discover testes"""
-import sys, threading, time, unittest
+import json, sys, threading, time, unittest
 from pathlib import Path
 from datetime import datetime
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-from agent import audio, cerebro, compromissos, configurar, extras, interfone, llm, pesquisa
+from agent import audio, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa
 from agent.common import merge, norm
 from agent.fila import Line, Own
 from agent.people import parse_name
@@ -336,6 +336,38 @@ class Fila(unittest.TestCase):
         t.start()
         t.join()
         self.assertEqual((seen, x.who, x.trace), ([(None, [])], "Ana", [1]))
+
+
+class Sensores(unittest.TestCase):
+    HOUSE = "Live Context: ...\n" + "\n".join(f"- names: {n}\n  domain: {d}\n  state: '{s}'\n  areas: {a}\n  attributes:\n    device_class: {c}" for n, d, s, a, c in (
+        ("Sensor 1, Porta do escritório", "binary_sensor", "on", "Escritorio", "door"), ("Porta da sala", "lock", "locked", "Sala", ""),
+        ("Janela da sala", "binary_sensor", "off", "Sala", "window"), ("Portão da rua", "binary_sensor", "off", "Garagem", "door"), ("Chuva", "binary_sensor", "on", "", "moisture")))
+
+    def test_portas_e_janelas(self):
+        ha = mock.Mock(entities=[], call=lambda *a, **k: (True, json.dumps({"result": self.HOUSE})))
+        f = fast.Fast.__new__(fast.Fast)
+        f.ha, f.areas = ha, {"sala": "Sala", "banheiro": "Banheiro"}
+        ask = lambda s: (r := f._openings(norm(s))) and r()
+        self.assertEqual(ask("Quais portas estão abertas?"), "A porta do escritório está aberta. O resto está fechado.")
+        self.assertEqual(ask("Você não tem acesso à porta do escritório?"), "A porta do escritório está aberta.")
+        self.assertEqual(ask("Tem alguma janela aberta?"), "Está tudo fechado.")
+        self.assertEqual(ask("A janela do banheiro está aberta?"), "Não tenho sensor de porta nem de janela no Banheiro.")
+        for s in ("Fecha a porta da sala", "Me avisa quando a porta da sala for aberta", "A persiana está aberta?"):
+            self.assertIsNone(ask(s), s)
+
+    def test_consulta_enxuta(self):
+        out = ha.brief(json.dumps({"result": self.HOUSE}))
+        self.assertIn("Porta do escritório [Escritorio] binary_sensor: aberta", out)
+        self.assertEqual(ha.brief("outra coisa"), "outra coisa")
+
+    def test_cabe_na_memoria_do_modelo(self):
+        L = llm.LLM.__new__(llm.LLM)
+        L.brain = mock.Mock(base=llm.CFG["llm"]["contexto"] - 2000)
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "antiga"}, {"role": "assistant", "content": "x" * 3000},
+                {"role": "user", "content": "nova"}, {"role": "tool", "content": "y" * 9000}]
+        L.fit(msgs)
+        self.assertEqual([m["content"][:5] for m in msgs[:2]], ["s", "nova"])
+        self.assertLess(len(msgs[2]["content"]), 4200)
 
 
 class Consulta(unittest.TestCase):

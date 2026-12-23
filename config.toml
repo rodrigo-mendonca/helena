@@ -16,7 +16,7 @@ imagens_na_nuvem = false   # true: fotos das câmeras e da tela também podem ir
 # Só para o ollama:
 url = "http://127.0.0.1:11434"
 modelo = "qwen3.5:9b"
-contexto = 10240
+contexto = 16384
 
 [servicos]
 docker = false        # true: Whisper e Ollama em contêineres (compose.yaml), em vez de direto no Windows

@@ -111,8 +111,33 @@ class LLM:
     def think(self, msgs, cancelled, late):
         """Uma geração do modelo, na sua vez. Enquanto uma conversa usa uma ferramenta, a outra pensa."""
         with self.line.turn(cancelled, late=late) as mine:
-            if mine:
+            if not mine:
+                return
+            if self.brain.local:
+                self.fit(msgs)
+            try:
                 yield from self.brain.chat(msgs, self.tools, cancelled)
+            except RuntimeError as e:
+                if "context length" not in str(e):
+                    raise
+                self.fit(msgs, 0.6)            # a estimativa errou: corta mais e tenta de novo
+                yield from self.brain.chat(msgs, self.tools, cancelled)
+
+    def fit(self, msgs, part=1.0):
+        """Não coube na memória do modelo: sai primeiro a conversa antiga, depois o excesso dos resultados."""
+        size = lambda: sum(len(m["content"]) + len(json.dumps(m.get("tool_calls") or "")) for m in msgs[1:])
+        room = max(3000, (CFG["llm"]["contexto"] - (self.brain.base or 8600) - 450) * 2.6 * part)     # 2,6 letras por token, medido por baixo
+        while size() > room and sum(m["role"] == "user" for m in msgs) > 1:
+            if (cut := next((i for i, m in enumerate(msgs[2:], 2) if m["role"] == "user"), 0)) == 0 or msgs[cut]["content"].startswith("[sistema]"):
+                break
+            del msgs[1:cut]
+        for i in range(3):
+            tools = [m for m in msgs if m["role"] == "tool"]
+            over = size() - room
+            if over <= 0 or not tools:
+                break
+            big = max(tools, key=lambda m: len(m["content"]))
+            big["content"] = big["content"][:max(400, len(big["content"]) - int(over) - 1)]
 
     def see(self, *a):
         with self.line.turn():

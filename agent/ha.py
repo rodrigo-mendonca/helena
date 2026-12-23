@@ -7,6 +7,33 @@ from .common import CFG, NeedConfirm, env, norm, log
 from .fila import Own
 
 LIVE = "camera__ao_vivo"  # nosso: a transmissão da câmera na tela da assistente
+OPENING = {"door", "window", "garage_door", "opening", "garage"}
+
+
+def devices(text):
+    """O GetLiveContext como lista: [{"names", "domain", "state", "area", "class", "more"}]."""
+    try:
+        text = json.loads(text)["result"]
+    except (ValueError, KeyError, TypeError):
+        pass
+    out = []
+    for item in re.split(r"(?:^|\n)- names: ", str(text))[1:]:
+        lines = [x.strip() for x in item.split("\n")]
+        d = {k: v.strip(" '\"") for k, _, v in (x.partition(":") for x in lines[1:]) if v}
+        out.append({"names": [n.strip(" '\"") for n in lines[0].split(", ")], "domain": d.pop("domain", ""), "state": d.pop("state", ""),
+                    "area": d.pop("areas", ""), "class": d.pop("device_class", ""), "more": {k: v for k, v in d.items() if k != "attributes"}})
+    return out
+
+
+def brief(text):
+    """O mesmo conteúdo em um terço do tamanho, com portas e janelas já traduzidas: cabe na memória do modelo."""
+    L = devices(text)
+    if not L:
+        return text
+    say = lambda d: {"on": "aberta", "off": "fechada"}.get(d["state"], d["state"]) if d["class"] in OPENING and d["domain"] == "binary_sensor" else d["state"]
+    return "\n".join(f"{d['names'][-1]} [{d['area'] or 'sem área'}] {d['domain']}: {say(d)}" + "".join(f", {k} {v}" for k, v in d["more"].items()) for d in L)
+
+
 READ = {"llm__GetDateTime", "homeassistant__GetLiveContext", "todo__get_items"}
 USE = READ | {
     "climate__HassClimateSetTemperature", "intent__HassTurnOn", "intent__HassTurnOff",
@@ -185,7 +212,7 @@ class HA:
             return f"{verb} {a.get('name') or 'fechaduras, portões ou alarme'}"
         return None
 
-    def call(self, name, args, confirmed=False):
+    def call(self, name, args, confirmed=False, raw=False):
         if name not in USE and not name.startswith(SCRIPT):
             raise RuntimeError(f"ferramenta não permitida: {name}")
         args = {k: v for k, v in args.items() if v not in (None, "", [])}
@@ -225,6 +252,8 @@ class HA:
                 r = True, f"Câmera {args['camera']} ao vivo na tela."
             else:
                 r = self._call(name, args)
+                if name == "homeassistant__GetLiveContext" and r[0] and not raw:
+                    r = True, brief(r[1])
         self.trace.append((name, args, r[1]))
         return r
 
