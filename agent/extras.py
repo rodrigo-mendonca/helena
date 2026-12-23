@@ -31,7 +31,7 @@ TOOLS = [
        "Escreva sem citar nomes, ex.: gosta do ar em 22 graus.",
        ["action", "text"], action=act("save", "forget"), text=S),
     fn("ag_call", "Chama uma pessoa ou dá um recado pela assistente que está em outro cômodo da casa, e traz a resposta. "
-       "Ex.: 'chama a Ana na sala' -> person Ana, place sala. message: o recado, com as palavras da pessoa.", person=S, place=S, message=S),
+       "Ex.: 'chama a Ana na sala' -> person Ana, place sala. message: só se a pessoa disse um recado, com as palavras dela; para só chamar, deixe vazio.", person=S, place=S, message=S),
     fn("ag_routine", "Cria ou apaga uma rotina: um nome que executa vários comandos. commands: frases completas.",
        ["action"], action=act("save", "delete", "list"), name=S, commands={"type": "array", "items": S}),
 ]

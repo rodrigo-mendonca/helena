@@ -51,6 +51,7 @@ class Identity:
         self.required = P.get("exigir", True)
         self.person = None       # quem está falando
         self.voice, self.sure, self.local = None, "nao", False
+        self.sure_at = 0.0       # quando ela teve certeza, pela última vez, de quem fala
         self.naming = None       # conversa de apresentação: {"kind": nome|treino, "until", "voices", "tries"}
         self.asked = False       # já se apresentou ou recusou alguém nesta sessão
         self.greet = False       # primeira resposta da sessão ainda não usou o nome
@@ -124,7 +125,13 @@ class Identity:
         """A fala é mesmo de quem já conduz a conversa? Curta, precisa ao menos parecer com a voz da pessoa."""
         if sure == "sim" or not voice:
             return True
-        return sure == "talvez" and voice[1] < SHORT and self.people.score(self.person, voice) >= FOLLOW
+        s = self.people.score(self.person, voice)
+        if sure != "talvez" or s < FOLLOW:
+            return False
+        # Frase maior: só se há pouco ela teve certeza, e se ninguém mais conhecido parece com esta voz.
+        # O que é sensível (permissões) continua exigindo certeza, em outro lugar.
+        others = max((self.people.score(x, voice) for x in self.people.all if x != self.person and self.people.all[x]["vozes"]), default=0)
+        return voice[1] < SHORT or time.time() - self.sure_at < 60 and s - others >= 0.15
 
     def claims(self, n, voice, name, sure, say):
         """"Eu sou a Ana": quem fala diz que é outra pessoa. Só não vale se a voz for com certeza de quem já conhece."""
@@ -172,6 +179,7 @@ class Identity:
             self.heard = [v for v in self.heard if float(v[0] @ voice[0]) > 0.25][-4:] + [voice]
         self.extras.person = self.person
         if voice and self.person and sure == "sim" and name == self.person:
+            self.sure_at = time.time()
             self.people.adapt(self.person, voice)
         return name if sure == "sim" else None, sure
 
@@ -269,6 +277,7 @@ class Identity:
         if name:
             self.reset_identity()
             self.active = self.asked = True
+            self.opened = time.time()
             self.train(name, [], self.speaker.say, replace=True, force=True)
 
     def train(self, name, voices, say, replace=False, todo=None, hello=None, anchor=(), force=False):

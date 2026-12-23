@@ -54,6 +54,7 @@ encerrar = [
 ]
 silencio_ms = 450     # pausa que encerra cada comando
 max_fala_s = 15
+inatividade_s = 15    # segundos sem ninguém falar com ela até encerrar sozinha; 0 = só quando pedirem
 
 [deskdive]
 exe = ""              # opcional: clique pela aparência. Vazio = procura sozinho

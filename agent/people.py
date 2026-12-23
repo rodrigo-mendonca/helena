@@ -2,6 +2,7 @@
 import json, re, threading, time
 import numpy as np
 from .common import CFG, ROOT, norm, save_json
+from .fila import Own
 
 FILE = ROOT / "dados/pessoas.json"
 SHORT = 1.2            # falas menores que isto (s) dizem pouco sobre a voz
@@ -77,9 +78,18 @@ class People:
             v = np.array(self.net.compute(s), np.float32)
         return v / np.linalg.norm(v), len(x) / RATE
 
+    mic = Own(lambda: "")        # de qual aparelho vem a fala desta conversa ("" = este PC)
+
     def score(self, name, voice):
-        v, dur = voice
+        """A mesma voz muda de um microfone para outro: vale a melhor entre o perfil geral e o deste aparelho."""
         samples = self.all[name]["vozes"]
+        here = [s for s in samples if s.get("mic", "") == self.mic]
+        rest = [s for s in samples if not s.get("mic")] or samples
+        best = self._score(rest, voice)
+        return max(best, self._score(here, voice)) if here is not rest and sum(s["s"] for s in here) >= 6 else best
+
+    def _score(self, samples, voice):
+        v, dur = voice
         def centroid(ss):
             c = sum(np.array(s["v"], np.float32) * min(s["s"], 3) for s in ss)
             return float(c @ v / np.linalg.norm(c))
@@ -118,15 +128,18 @@ class People:
         """Junta amostras à pessoa (cria se for nova). Falas mais longas valem mais."""
         with self.lock:
             p = self.entry(name)
-            p["vozes"] += [{"s": round(d, 2), "v": [round(float(x), 4) for x in v]} for v, d in voices]
-            short = [s for s in p["vozes"] if s["s"] < SHORT][-6:]
-            p["vozes"] = (short + sorted((s for s in p["vozes"] if s["s"] >= SHORT), key=lambda s: -s["s"]))[:limit]
+            tag = {"mic": self.mic} if self.mic else {}
+            p["vozes"] += [{"s": round(d, 2), "v": [round(float(x), 4) for x in v], **tag} for v, d in voices]
+            mine = [s for s in p["vozes"] if s.get("mic", "") == self.mic]
+            short = [s for s in mine if s["s"] < SHORT][-6:]
+            p["vozes"] = [s for s in p["vozes"] if s.get("mic", "") != self.mic] \
+                + (short + sorted((s for s in mine if s["s"] >= SHORT), key=lambda s: -s["s"]))[:limit]
             self.save()
 
     def adapt(self, name, voice):
         """Aprende aos poucos, só com falas inconfundíveis: aprender a voz errada abriria a porta para ela."""
         with self.lock:
-            ss = self.all[name]["vozes"]
+            ss = [x for x in self.all[name]["vozes"] if x.get("mic", "") == self.mic]
             s, total = self.score(name, voice), sum(x["s"] for x in ss)
             if voice[1] >= SHORT and total < 40 and s >= 0.6 \
                     or voice[1] < SHORT and s >= 0.5 and sum(x["s"] < SHORT for x in ss) < 6:

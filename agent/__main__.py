@@ -88,6 +88,7 @@ class Agent(Calling, Identity):
         self.woke = (0.0, None, "")            # quem atendeu o último "Helena", e o que ouviu
         self.fresh()
         self.extras.summon = self.summon
+
         self.extras.page = lambda *a: (self.serving or self).page(*a)
 
     def fresh(self):
@@ -210,6 +211,7 @@ class Agent(Calling, Identity):
         try:
             with self.turn_lock:
                 self.extras.person, self.extras.room = self.person, self.room
+                self.people.mic = self.room or ""
                 self.main.serving = self       # a tela que mostra o que está sendo feito
                 self.speaker.work(True)
                 try:
@@ -445,6 +447,7 @@ class Agent(Calling, Identity):
                 jobs.get_nowait()
 
         def hear():
+            self.people.mic = self.room or ""
             while True:
                 try:
                     pcm, t0, over, barged = clips.get(timeout=0.25 if half else None)
@@ -489,7 +492,7 @@ class Agent(Calling, Identity):
                         self.close(self.speaker.say, "De nada" if self.thanks(n) else "Até mais")
                         continue
                     if named and not self.active:
-                        self.active = True
+                        self.opened, self.active = time.time(), True
                         log("[sessão aberta]")
                         threading.Thread(target=self.main.sync_home, daemon=True).start()
                     voice = voice.result() if voice else self.people.embed(pcm)

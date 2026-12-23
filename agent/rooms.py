@@ -251,6 +251,8 @@ def make_room(main, name):
             x = np.concatenate([cut(x[i * FRAME:(i + 1) * FRAME]) for i, cut in enumerate(self.cuts[:len(x) // FRAME])])
             if kind == b"R" and talk and np.abs(x[FRAME:]).max() > 50 and alike(x[FRAME:], self.far) >= 0.5:
                 x[FRAME:] = 0                  # no começo de uma frase o atraso da caixa muda, e por ~0,3 s sobra a voz dela
+            if self.relay and not talk:
+                self.loudest = max(self.loudest, float(np.sqrt(np.mean(x[:FRAME].astype(np.float32) ** 2))))
             if self.ui:
                 self.ui.mic = min(1.0, float(np.sqrt(np.mean((x[FRAME:] if talk and len(x) > FRAME else x[:FRAME]).astype(np.float32) ** 2))) / 3000)
             if self.mic_in.qsize() < 100:

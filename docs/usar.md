@@ -4,7 +4,7 @@ Os exemplos usam o nome Helena; o seu pode ser outro.
 
 - Abra a **Helena** pelo menu Iniciar. Se ela já estiver aberta, isso mostra a tela. Para fechar: ícone perto do relógio > **Sair**.
 - Diga **"Helena"**, sozinho ou já com o pedido ("Helena, apaga a luz"). A sessão fica aberta: siga falando sem repetir o nome.
-- Para encerrar: "pode terminar", "tchau", "obrigado", "por hoje é só"... Ela entende outras despedidas e volta a esperar o nome.
+- Para encerrar: "pode terminar", "tchau", "obrigado", "por hoje é só"... Ela entende outras despedidas e volta a esperar o nome. Também encerra sozinha depois de 15 segundos sem ninguém falar com ela (`inatividade_s`, no `config.toml`).
 - Comece a falar para interrompê-la. "Para" só a cala.
 - "Sair do modo jogo" traz de volta a voz natural.
 - Frase cortada no meio ("apaga a luz do...")? Ela espera o resto por uns 2 s.

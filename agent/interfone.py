@@ -4,7 +4,7 @@ from rapidfuzz import fuzz
 from .common import CFG, ROOT, log, norm, save_json
 
 WAIT = 25                        # segundos esperando a resposta de quem foi chamado
-START = r"(?:(?:por favor|voce pode|pode|consegue|entao|agora|vai la e|(?:eu )?(?:quero|preciso|pedi|falei|disse)(?: (?:que|para|pra))?(?: (?:que )?voce)?) )*"
+START = r"(?:(?:por favor|nao|ah|ai|mas|helena|e (?:para|pra)(?: voce)?|voce pode|pode|consegue|entao|agora|vai la e|(?:eu )?(?:quero|preciso|pedi|falei|disse)(?: (?:que|para|pra))?(?: (?:que )?voce)?) )*"
 PLACE = r"(?:la )?(?:n[ao]s?|em) (?P<place>[\w ]+?)"
 PERSON = r"(?:(?:para|pra) )?(?:[ao]|pr[ao]|ao) (?P<who>\w+)|(?:(?:para|pra) )?(?P<who2>(?!que\b|para\b|pra\b|pr[ao]\b|ao?\b|o\b|n[ao]s?\b|em\b|la\b)\w+)"
 NOTE = r"(?:mand(?:a|e|ar)|envi(?:a|e|ar)|da|dar|deixa) (?:uma? )?(?:mensagem|recado|aviso)"
@@ -36,6 +36,7 @@ def at(place):
 class Intercom:
     """Parte do agente que conversa com os outros aparelhos (usa self.others(), de calling.py)."""
 
+    loudest = 0                  # som mais alto desde o último chamado, para o registro dizer se o microfone ouviu algo
     draft = None                 # recado pedido sem dizer qual: espera a próxima fala
 
     def place(self):
@@ -65,6 +66,8 @@ class Intercom:
         else:
             text = f"{me or 'alguém'} está te chamando" + (f" {at(here)}." if here else ".")
         text = f"{who}, {text}" if who else text[0].upper() + text[1:]
+        for a in there:
+            a.loudest = 0
         relay = {"from": self, "who": who, "until": time.time() + WAIT, "to": there}
         log(f"  [de {here or 'este PC'} para {', '.join(a.place() or 'este PC' for a in there)}: {'recado' if message else 'chamado'}]")
         for a in there:
@@ -171,4 +174,5 @@ class Intercom:
         if (r := self.relay) and now > r["until"]:
             self.end_relay(r)
             self.leave()
+            log(f"  [ninguém respondeu em {self.place() or 'este PC'}; som mais alto que o microfone captou: {self.loudest:.0f}]")
             r["from"].speaker.say(f"{r['who'] or 'Ninguém'}{' não' if r['who'] else ''} respondeu.")

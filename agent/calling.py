@@ -1,6 +1,6 @@
 """Lembretes e rotinas agendadas: na hora, ela chama a pessoa pelo nome, espera a resposta e só então conta o assunto."""
 import re, time
-from .common import log, norm
+from .common import CFG, log, norm
 from .interfone import WAIT as REPLY, Intercom
 
 WAIT, AGAIN = 20, (60, 300)      # segundos esperando a resposta; quando chama de novo (3 tentativas ao todo)
@@ -23,11 +23,17 @@ def about(text):
     return ("de " if VERB.search(first) and first not in NOUNS else "sobre ") + t
 
 
+DOZE = CFG["ativacao"].get("inatividade_s", 15)     # 0: só encerra quando pedirem
+
+
 class Calling(Intercom):
+    opened = 0.0                 # quando chamaram pelo nome
+
     def init_calling(self):
         self.calling = None      # {"who", "until"}: esperando a pessoa responder
         self.guest = None        # a sessão foi aberta por ela, e não pela pessoa
         self.last_voice = 0.0
+        self.awake = 0.0         # última vez em que esta conversa fez algo: atendeu ou falou
         self.relay = None        # recado de outro aparelho, esperando a resposta daqui
 
     def due(self, who):
@@ -40,6 +46,7 @@ class Calling(Intercom):
     def idle(self):
         """Cuida de quem não respondeu. Devolve True se esta conversa está livre para um novo chamado."""
         now, c = time.time(), self.calling
+        self.doze(now)
         if self.speaker.now or self.busy or self.recording[0]:
             if c:
                 c["until"] = now + WAIT        # o prazo só corre em silêncio
@@ -56,6 +63,20 @@ class Calling(Intercom):
         if self.guest and self.active and now - max(self.last_voice, self.guest) > QUIET:
             self.leave()
         return True
+
+    def doze(self, now):
+        """Ninguém falou com ela por um tempo: encerra calada. A TV e a conversa dos outros não contam."""
+        if self.busy or self.speaker.now or self.speaker.talking():
+            self.awake = now
+        quiet = now - max(self.awake, self.last_voice, self.opened)
+        waiting = self.guest or self.calling or self.relay or self.draft and now < self.draft["until"] or self.pending and now < self.pending[1] \
+            or self.naming and now < self.naming["until"] or self.awaiting and now < self.awaiting[1]
+        # Alguém pode estar no meio da frase: espera acabar, até o dobro do prazo.
+        if not DOZE or not self.active or waiting or quiet < DOZE or self.recording[0] and quiet < 2 * DOZE:
+            return
+        self.active, self.pending = False, None
+        self.reset_identity()
+        log(f"[{DOZE:.0f} s sem ninguém falar comigo; voltei a esperar o nome]")
 
     def summon(self):
         """A cada segundo, na conversa principal: chama, na casa toda, quem tem lembrete vencido."""

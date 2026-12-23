@@ -6,8 +6,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-from agent import agenda, audio, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa, ui
-from agent import __main__ as principal
+from agent import agenda, audio, calling, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa, ui
+from agent import __main__ as principal, people as pessoas
 from agent.common import merge, norm
 from agent.fila import Line, Own
 from agent.people import parse_name
@@ -492,6 +492,57 @@ Receita de bolo de cenoura com cobertura de chocolate para o lanche da tarde.
         self.assertEqual(pesquisa.best("cotação do dólar hoje", page, 900), "O dólar fechou em alta nesta terça, cotado a R$ 5,10, segundo o Banco Central.")
 
 
+class Inatividade(unittest.TestCase):
+    def talk(self, **more):
+        a = calling.Calling.__new__(calling.Calling)
+        a.__dict__.update({"active": True, "busy": False, "speaker": mock.Mock(now=None, talking=lambda: False), "awake": 0.0, "last_voice": 0.0, "opened": 100.0, "recording": [False],
+                           "guest": None, "calling": None, "relay": None, "pending": None, "naming": None, "awaiting": None, "reset_identity": lambda: None, **more})
+        return a
+
+    def test_encerra_depois_de_15_s(self):
+        with mock.patch.object(calling, "DOZE", 15):
+            a = self.talk()
+            a.doze(114)
+            self.assertTrue(a.active)
+            a.speaker.now = "falando"           # uma resposta longa não conta como silêncio
+            a.doze(130)
+            a.speaker.now = None
+            a.doze(144)
+            self.assertTrue(a.active)
+            a.doze(146)
+            self.assertFalse(a.active)
+
+    def test_nao_encerra_no_meio(self):
+        with mock.patch.object(calling, "DOZE", 15):
+            for k, v in (("recording", [True]), ("pending", (None, 125)), ("naming", {"until": 125}), ("awaiting", ("Ana", 125)), ("relay", {"until": 1}), ("busy", True)):
+                a = self.talk(**{k: v})
+                a.doze(120)
+                self.assertTrue(a.active, k)
+            a = self.talk(recording=[True])     # TV ligada sem parar: encerra assim mesmo
+            a.doze(131)
+            self.assertFalse(a.active)
+
+
+class Voz(unittest.TestCase):
+    def test_um_perfil_por_aparelho(self):
+        P = pessoas.People.__new__(pessoas.People)
+        P.lock, P.save = threading.RLock(), lambda: None
+        unit = lambda *v: np.array(v, np.float32) / np.linalg.norm(v)
+        head, bar, other = unit(1, 0, 0), unit(.55, .83, 0), unit(.3, 0, 1)
+        P.all = {"Ana": {"papel": "administrador", "notas": [], "vozes": [{"s": 3.0, "v": [1, 0, 0]} for _ in range(20)]}}
+        self.assertLess(P.score("Ana", (bar, 2.0)), 0.6)
+        P.mic = "Cozinha"
+        P.learn("Ana", [(bar, 3.0)])
+        self.assertLess(P.score("Ana", (bar, 2.0)), 0.6)           # uma amostra só ainda não basta
+        P.learn("Ana", [(bar, 3.0), (bar, 3.0)])
+        self.assertGreater(P.score("Ana", (bar, 2.0)), 0.95)
+        self.assertGreater(P.score("Ana", (head, 2.0)), 0.95)
+        self.assertLess(P.score("Ana", (other, 2.0)), 0.45)
+        P.mic = ""                                                 # neste PC, nada mudou
+        self.assertLess(P.score("Ana", (bar, 2.0)), 0.6)
+        self.assertEqual(sum("mic" not in s for s in P.all["Ana"]["vozes"]), 20)
+
+
 class Eco(unittest.TestCase):
     def test_eco_tirado_no_principal(self):
         e = audio.Ear.__new__(audio.Ear)
@@ -543,7 +594,7 @@ class Interfone(unittest.TestCase):
 
     def test_como_as_pessoas_falam(self):
         for s, heard in (("Chama a Julia na sala pra mim.", "Júlia, Pedro está te chamando no Escritorio."), ("Chama Júlia na sala.", "Júlia, Pedro está te chamando no Escritorio."),
-                         ("Eu quero que você chama ela na sala.", "Júlia, Pedro está te chamando no Escritorio."), ("Eu falei pra você avisar a Júlia na sala que eu cheguei", "Júlia, recado de Pedro: eu cheguei.")):
+                         ("É pra você chamar a Júlia na sala.", "Júlia, Pedro está te chamando no Escritorio."), ("Eu quero que você chama ela na sala.", "Júlia, Pedro está te chamando no Escritorio."), ("Eu falei pra você avisar a Júlia na sala que eu cheguei", "Júlia, recado de Pedro: eu cheguei.")):
             office, room, _ = self.house()
             office.llm.hist = [[{"role": "user", "content": "Chama Julia na sala."}]]
             self.assertTrue(office.intercom(s, office.speaker.say), s)
