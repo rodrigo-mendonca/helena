@@ -11,11 +11,16 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application android:label="Helena" android:icon="@mipmap/logo" android:allowBackup="false" android:hardwareAccelerated="true" android:largeHeap="true"
         android:networkSecurityConfig="@xml/rede" android:theme="@style/Tema">
-        <activity android:name=".Tela" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
+        <activity android:name=".Tela" android:exported="true" android:launchMode="singleTask" android:showWhenLocked="true" android:turnScreenOn="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Permite escolhê-la como assistente padrão do Android. -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST"/>
+                <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>

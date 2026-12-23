@@ -26,7 +26,7 @@ O ícone perto do relógio abre a tela, troca o código, liga junto com o Window
 - Prefira um microfone com cancelamento de eco (viva-voz USB, por exemplo).
 
 ## Servidor com ZimaOS, CasaOS ou Docker
-O microfone e a caixa USB ficam ligados no servidor, e ela roda nele em um container leve, sem placa de vídeo. **Ainda não foi testado em um ZimaOS de verdade.**
+O microfone e a caixa USB ficam ligados no servidor, e ela roda nele em um container leve, sem placa de vídeo. Testado em um ZimaOS com uma barra de som USB.
 
 1. Ligue o microfone e a caixa no servidor.
 2. No principal, abra **Conectar outro aparelho...**. Ele cria o `dados/servidor.yaml`, já com o código e a senha da página. É secreto como o código.
@@ -48,13 +48,14 @@ O microfone e a caixa USB ficam ligados no servidor, e ela roda nele em um conta
 - Sem publicação da imagem, dá para montá-la no servidor: `docker build -t ghcr.io/rodrigo-mendonca/helena-sala:latest satelite`.
 
 ## Echo Show, tablet ou celular Android
-**Ainda não foi testado em um aparelho de verdade.** O aplicativo é o `Helena.apk`, para Android 8 ou mais novo.
+O aplicativo é o `Helena.apk`, para Android 8 ou mais novo. Testado em um celular com Android 16; **ainda não em um Echo Show**.
 
 **No Echo Show**, antes é preciso trocar o sistema da Amazon pelo LineageOS. Veja os [modelos e o passo a passo do projeto lineageos-echo-kiosk-satellite](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite): Show 5 e Show 8, de 1ª e 2ª geração. Isso tira a Alexa do aparelho e pode inutilizá-lo; é por sua conta. Se a imagem já trouxer outro assistente, desligue o microfone dele: só um aplicativo pode ouvir por vez.
 
 1. Instale o `Helena.apk` e abra. Pelo cabo, com o `adb`, `python ferramentas/instalar_android.py "Cozinha"` instala e já envia o código.
 2. Cole o código, diga o cômodo e libere o microfone.
 3. No **⋮** do canto, **Abrir ao ligar o aparelho** torna a Helena a tela inicial.
+4. **Tornar assistente padrão**, no mesmo menu, põe a Helena no lugar do Google Assistente.
 
 - Com pouca memória, ela usa uma versão mais leve do desenho.
 - O 3D precisa do Android System WebView 94 ou mais novo. Com um mais antigo, só a conversa aparece.

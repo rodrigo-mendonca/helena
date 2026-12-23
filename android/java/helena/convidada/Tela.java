@@ -138,6 +138,10 @@ public final class Tela extends Activity {
             if (!on) try { startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS)); Toast.makeText(this, "Escolha a Helena como tela inicial.", Toast.LENGTH_LONG).show(); } catch (ActivityNotFoundException e) { }
             return true;
         });
+        m.getMenu().add("Tornar assistente padrão").setOnMenuItemClickListener(i -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)); Toast.makeText(this, "Em aplicativo de assistência, escolha a Helena.", Toast.LENGTH_LONG).show(); } catch (ActivityNotFoundException e) { }
+            return true;
+        });
         m.getMenu().add("Ajustes do Android").setOnMenuItemClickListener(i -> { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); return true; });
         m.getMenu().add("Desligar a Helena").setOnMenuItemClickListener(i -> { stopService(new Intent(this, Escuta.class)); finishAndRemoveTask(); return true; });
         m.show();
