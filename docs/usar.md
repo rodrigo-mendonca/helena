@@ -21,6 +21,17 @@ Os exemplos usam o nome Helena; o seu pode ser outro.
 - "Cria uma rotina chamada cinema que apaga a luz do escritório e fecha a persiana da sala"; depois, "ativa a rotina cinema".
 - "Qual a cotação do dólar?", "Vai chover amanhã em Curitiba?": pesquisa na internet; o texto da pesquisa sai deste PC.
 
+## Agenda de cada pessoa
+Ela sabe de quem é a agenda pela voz. Cada um só ouve e muda a própria; nem o administrador ouve a dos outros.
+- "Marca dentista quinta às três", "Tenho reunião amanhã às dez, anota pra mim", "Marca inglês toda terça às sete da noite".
+- "O que eu tenho amanhã?", "Como está minha agenda da semana?", "Qual o meu próximo compromisso?", "Quando é o dentista?".
+- "Passa o dentista para sexta às quatro", "Desmarca o dentista".
+- **Agenda da casa**, que todos com permissão ouvem: "Marca jantar sábado às oito da noite na agenda da casa".
+- Sem dizer manhã ou tarde, de uma às seis ela entende à tarde. Ela sempre repete o que anotou.
+- Avisa 30 minutos antes, chamando a pessoa pelo nome; o que não tem hora, às 8 do dia. Mude em `[agenda]`, no `config.toml`. Para um só: "me avisa da reunião uma hora antes" ao marcar.
+- O aviso toca na caixa de som: depois que a pessoa responde, quem estiver perto também ouve.
+- Fica em `dados/agenda.json`, neste PC, sem ligação com o Google Agenda ou o Outlook. "Apaga a minha voz" apaga também a agenda da pessoa.
+
 ## Quem ela atende
 - **A primeira voz que ela ouvir vira a do administrador** (`administrador` em `config.toml`). Ela pede para ler cinco frases em voz alta, que aparecem grandes na tela.
   - Só conta o que for a frase pedida, lida pela mesma voz. Conversa ao lado e TV não entram.

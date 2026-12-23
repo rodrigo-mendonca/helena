@@ -328,7 +328,9 @@ class Agent(Calling, Identity):
                 return
             try:
                 self.pc.said = self.ha.said = self.extras.said = self.text = s
-                if run := self.fast.match(s):
+                if run := self.extras.calendar(s):
+                    speak(run())
+                elif run := self.fast.match(s):
                     run()
                 else:
                     self.llm.turn(s, speak, cancelled, log)

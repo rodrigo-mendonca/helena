@@ -1,8 +1,9 @@
-"""Pesquisa na internet, lembretes, avisos, memória e rotinas."""
+"""Pesquisa na internet, lembretes, avisos, memória e rotinas. A agenda de cada pessoa fica em compromissos.py."""
 import json, re, threading, time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from datetime import datetime, timedelta
 from .common import CFG, ROOT, norm, save_json
+from .compromissos import Agenda
 from .pc import S, fn
 
 FILE = ROOT / "dados/agenda.json"
@@ -17,6 +18,11 @@ TOOLS = [
        "Ex.: 'todo dia útil às 6 e 15 liga a TV' -> at 06:15, repeat weekdays, commands [liga a TV].",
        ["action"], action=act("set", "list", "cancel"),
        minutes=N, at=S, text=S, repeat=act("daily", "weekdays", "weekly"), commands={"type": "array", "items": S}),
+    fn("ag_calendar", "Agenda de compromissos (consulta, reunião, cinema, aniversário) de quem fala. Use sempre que a pessoa contar, marcar, mudar, "
+       "desmarcar ou perguntar um compromisso. add: title e date; time só se disserem a hora. list: date e until (último dia). move: title e o novo date "
+       "ou time. house=true: agenda da casa, só se pedirem. before: minutos de antecedência do aviso, só se pedirem.",
+       ["action"], action=act("add", "list", "move", "cancel"), title=S, date={"type": "string", "description": "AAAA-MM-DD"},
+       time={"type": "string", "description": "HH:MM"}, until=S, repeat=act("daily", "weekdays", "weekly"), house={"type": "boolean"}, before=N),
     fn("ag_watch", "Avisa quando um dispositivo ou sensor da casa mudar. Ex.: avisar quando a temperatura da sala passar "
        "de 28, quando a TV desligar. state: estado exato em inglês (on, off, open, closed).", ["action"],
        action=act("set", "list", "cancel"), name=S, condition=act("state", "above", "below"), value=S, text=S),
@@ -49,12 +55,12 @@ def when(ts):
     return day + h + (f" e {d.minute}" if d.minute else " horas" if d.hour else "")
 
 
-class Extras:
+class Extras(Agenda):
     def __init__(self, ha, people, announce, dry=False):
         self.ha, self.people, self.announce, self.dry = ha, people, announce, dry
         self.trace, self.said, self.person, self.room = [], "", None, None
         self.lock = threading.RLock()
-        self.d = {"lembretes": [], "avisos": [], "rotinas": {}, "chamando": []}   # chamando: já venceu, falta a pessoa responder
+        self.d = {"lembretes": [], "avisos": [], "rotinas": {}, "chamando": [], "compromissos": []}   # chamando: já venceu, falta a pessoa responder
         self.summon = None       # função que chama a pessoa pelo nome
         if FILE.exists() and not dry:
             self.d.update(json.loads(FILE.read_text(encoding="utf-8")))
@@ -95,7 +101,8 @@ class Extras:
             pool.shutdown(wait=False, cancel_futures=True)
 
     def ag_reminder(self, action, minutes=None, at=None, text="", repeat=None, commands=()):
-        L = self.d["lembretes"]
+        everyone = self.d["lembretes"]
+        L = [x for x in everyone if x["who"] in (None, self.person) or not x["text"]]     # o assunto dos outros é particular
         if action == "list":
             return "; ".join(f"{x['text'] or 'timer'} {when(x['t'])}" + REPEAT.get(x["repeat"], "") for x in sorted(L, key=lambda x: x["t"])) or "Nenhum lembrete."
         if action == "cancel":
@@ -104,7 +111,7 @@ class Extras:
                 hit = L[:]
             if not hit:
                 raise RuntimeError("Não achei esse lembrete. Existem: " + self.ag_reminder("list"))
-            self.d["lembretes"] = [x for x in L if x not in hit]
+            self.d["lembretes"] = [x for x in everyone if x not in hit]
             self.save()
             return f"cancelado: {len(hit)}"
         if minutes:
@@ -145,7 +152,7 @@ class Extras:
         commands = [commands] if isinstance(commands, str) else [str(c) for c in commands][:10]
         text = text or " e ".join(commands[:3])
         for x in sorted(times) if len(times) > 1 else [t]:
-            L.append({"t": x, "text": text, "repeat": repeat, "who": self.person, **({"commands": commands} if commands else {}), **({"room": self.room} if self.room else {})})
+            everyone.append({"t": x, "text": text, "repeat": repeat, "who": self.person, **({"commands": commands} if commands else {}), **({"room": self.room} if self.room else {})})
         self.save()
         return "marcado para " + " e ".join(when(x) for x in (sorted(times) if len(times) > 1 else [t])) + (REPEAT[repeat] if repeat else ", uma vez só")
 
@@ -218,6 +225,8 @@ class Extras:
     def fast(self, text):
         """Timers e agendamentos sem LLM: "timer de 10 minutos", "toda sexta às seis me lembra do lixo"."""
         from .agenda import parse
+        if run := self.calendar(text):
+            return run
         if plan := parse(text):
             def book():
                 from .calling import about
@@ -267,11 +276,19 @@ class Extras:
                     for c in old:              # o de ontem que ninguém ouviu
                         self.d["chamando"].remove(c)
                     self.d["chamando"].append({**x, "tries": 0, "next": now, "ringing": False})
-            if due:
+            events, changed = self.due_events(now)
+            for x in events:
+                if self.summon and x["who"]:
+                    self.d["chamando"].append({**x, "tries": 0, "next": now, "ringing": False})
+            if due or changed:
                 self.save()
             watches = self.d["avisos"][:] if live else []
         if self.summon:
             self.summon()
+        for x in events:
+            if not (self.summon and x["who"]):
+                who = f"{x['who']}, você tem " if x["who"] else "Na agenda da casa: "
+                self.announce(who + self.reminder_of(x) + ".", True)
         for x in due:
             if self.summon and x["who"] and x["text"]:
                 continue

@@ -145,6 +145,7 @@ class Identity:
                 and self.awaiting and (sure != "sim" or name == last[0]):
             log(f"  [nome corrigido: {last[0]} -> {new}]")          # acabou de se apresentar e o nome saiu errado
             self.people.rename(last[0], new)
+            self.extras.renamed(last[0], new)
             self.people.learn(new, [voice] if voice else [])
             self.refuse(new, say, new=True)
         elif old and self.role(old) == WAIT and sure == "talvez" and name == old:
@@ -507,6 +508,7 @@ class Identity:
                     say(f"Já conheço outra pessoa chamada {new}.")
                 else:
                     self.people.rename(who, new)
+                    self.extras.renamed(who, new)
                     if self.person == who:
                         self.person = self.extras.person = new
                     self.recent = (new, time.time())
@@ -594,10 +596,11 @@ class Identity:
             elif who == self.person and self.sure == "sim" or self.is_admin(say):
                 def run():
                     self.people.forget(who, keep=self.role(who) == ADMIN)
+                    self.extras.forgotten(who)
                     if self.person == who:
                         self.person = self.extras.person = None
                     return True, "ok"
-                raise NeedConfirm(f"apagar a voz e as notas de {who}", run)
+                raise NeedConfirm(f"apagar a voz, as notas e a agenda de {who}", run)
         elif (day := birthday(n)) is not None:
             if not self.person or self.sure != "sim" and not self.local:
                 say("Não reconheci bem a sua voz. Pode repetir com uma frase mais longa?")
@@ -621,6 +624,7 @@ class Identity:
                 say(f"Já conheço outra pessoa chamada {new}. Escolha um apelido diferente.")
             else:
                 self.people.rename(self.person, new)
+                self.extras.renamed(self.person, new)
                 self.person = self.extras.person = new
                 say(f"Certo, {new}.")
         else:

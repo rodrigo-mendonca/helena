@@ -11,7 +11,7 @@
 - **Conhece as pessoas pela voz:** você decide, falando, quem ela atende.
 - **Cuida da casa** pelo [Home Assistant](https://www.home-assistant.io): luzes, ar, persianas, aspirador, Alexa e câmeras ao vivo na tela.
 - **Controla o Windows:** programas, janelas, volume, mouse, teclado e o que está na tela.
-- **Lembra e avisa:** timers, lembretes por pessoa, rotinas e "me avisa quando...".
+- **Lembra e avisa:** timers, agenda e lembretes de cada pessoa, rotinas e "me avisa quando...".
 - **Fica em outros cômodos** com um Raspberry Pi, microfone e caixa de som.
 - **Fica à vista na ilha:** ao minimizar a tela, uma pílula no topo do monitor mostra o que ela ouve e diz.
 - **Pede confirmação** para portas, garagem, tomadas, compras e mensagens.

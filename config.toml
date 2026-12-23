@@ -61,6 +61,10 @@ exe = ""              # opcional: clique pela aparência. Vazio = procura sozinh
 # Nesse período, "me avisa quando..." só mostra uma notificação. Timers e lembretes sempre falam.
 silencio = ["23:00", "07:00"]
 
+[agenda]
+avisar_antes = 30       # minutos antes de cada compromisso
+sem_horario = "08:00"   # quando avisa os compromissos do dia que não têm hora
+
 [jogos]
 automatico = true     # libera a placa de vídeo quando um jogo abre e volta quando ele fecha
 programas = []        # jogos fora da Steam, Epic, Xbox etc., ex.: ["MeuJogo.exe"]

@@ -1,10 +1,11 @@
 """Testes que não precisam de placa de vídeo, microfone nem Home Assistant: python -m unittest discover testes"""
 import sys, unittest
 from pathlib import Path
+from datetime import datetime
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent import cerebro, configurar
+from agent import cerebro, compromissos, configurar, extras
 from agent.common import merge, norm
 from agent.people import parse_name
 
@@ -161,6 +162,114 @@ class EntrarNaCasa(unittest.TestCase):
             entrar_casa.enter(self.base, "Sofia", show=lambda u: None, wait=0)
         with self.assertRaisesRegex(RuntimeError, "não respondeu"):
             entrar_casa.enter("http://127.0.0.1:9", "Sofia")
+
+
+class AgendaPorPessoa(unittest.TestCase):
+    NOW = datetime(2026, 12, 22, 10, 0)            # terça
+
+    def setUp(self):
+        self.said = []
+        people = mock.Mock(all={"Ana": {}, "Bia": {}})
+        self.x = extras.Extras(mock.Mock(), people, lambda text, loud, room=None: self.said.append(text), dry=True)
+
+    def ask(self, who, text):
+        self.x.person, self.x.said = who, text
+        run = self.x.calendar(text)
+        return run() if run else None
+
+    def test_entende(self):
+        for text, want in {
+            "Marca dentista quinta às três": ("dentista", "2026-12-24", "15:00", None),
+            "Marca uma reunião com o João amanhã às 10 e meia na minha agenda": ("reunião com o João", "2026-12-23", "10:30", None),
+            "Agenda consulta da Bia dia 5 de janeiro às 9 da manhã": ("consulta da Bia", "2027-01-05", "09:00", None),
+            "Anota na agenda aniversário da vó dia 30": ("aniversário da vó", "2026-12-30", None, None),
+            "Coloca na agenda jantar hoje às 8 da noite": ("jantar", "2026-12-22", "20:00", None),
+            "Marca inglês toda quinta às 19 horas": ("inglês", "2026-12-24", "19:00", "weekly"),
+            "Marca reunião das 14 às 16 na sexta": ("reunião", "2026-12-25", "14:00", None),
+            "Marca médico 15/01 às 8:30": ("médico", "2027-01-15", "08:30", None),
+            "Tenho consulta com o cardiologista na próxima segunda, às dez da manhã, anota pra mim": ("consulta com o cardiologista", "2026-12-28", "10:00", None),
+            "Marca pilates na terça às 9": ("pilates", "2026-12-29", "09:00", None),
+            "Marca almoço ao meio-dia de sábado": ("almoço", "2026-12-26", "12:00", None),
+        }.items():
+            p = compromissos.understand(text, self.NOW) or {}
+            self.assertEqual((p.get("title"), p.get("date"), p.get("time"), p.get("repeat")), want, text)
+        self.assertTrue(compromissos.understand("Marca jantar sexta às 20 na agenda da casa", self.NOW)["house"])
+
+    def test_nao_e_agenda(self):
+        for text in ("Coloca a luz da sala em 50", "Todo dia às 7 acende a luz", "Me lembra de tirar o lixo amanhã às 8", "Marca um timer de 10 minutos",
+                     "Agenda para ligar a TV às 8", "Marca o item como feito", "Cancela a música", "O que tem na sala?", "Qual a próxima música?", "O que você tem hoje?", "Marca dentista"):
+            self.assertIsNone(self.ask("Ana", text), text)
+
+    def test_cada_um_ve_a_sua(self):
+        self.ask("Ana", "Marca dentista amanhã às 15")
+        self.ask("Bia", "Marca terapia amanhã às 16")
+        self.ask("Bia", "Marca jantar amanhã às 20 na agenda da casa")
+        a, b = self.ask("Ana", "O que eu tenho amanhã?"), self.ask("Bia", "Como está minha agenda de amanhã?")
+        self.assertTrue("dentista" in a and "jantar" in a and "terapia" not in a, a)
+        self.assertTrue("terapia" in b and "jantar" in b and "dentista" not in b, b)
+        self.assertIn("particular", self.ask("Ana", "O que tem na agenda da Bia amanhã?"))
+        self.assertIsNone(self.ask("Ana", "Desmarca a terapia"))
+        with self.assertRaises(RuntimeError) as e:
+            self.x.call("ag_calendar", {"action": "cancel", "title": "terapia"})
+        self.assertNotIn("terapia", str(e.exception))
+        self.assertNotIn("dentista", self.ask("Bia", "O que tem na agenda da casa esta semana?") or "dentista")
+        self.assertIn("dentista", self.ask("Ana", "Quais são meus compromissos?"))
+        self.assertIn("não sei quem", self.ask(None, "O que eu tenho amanhã?"))
+
+    def test_lembretes_dos_outros(self):
+        self.x.person, self.x.said = "Ana", ""
+        self.x.call("ag_reminder", {"action": "set", "minutes": 60, "text": "presente da Bia"})
+        self.x.person = "Bia"
+        self.assertEqual(self.x.call("ag_reminder", {"action": "list"})[1], "Nenhum lembrete.")
+        with self.assertRaises(RuntimeError):
+            self.x.call("ag_reminder", {"action": "cancel"})
+        self.assertEqual(len(self.x.d["lembretes"]), 1)
+
+    def test_muda_e_desmarca(self):
+        self.ask("Ana", "Marca dentista amanhã às 15")
+        self.x.said = "muda o dentista para as 16"
+        self.assertIn("amanhã às 16", self.x.call("ag_calendar", {"action": "move", "title": "dentista", "time": "04:00"})[1])
+        self.assertIn("16", self.ask("Ana", "Que horas é o dentista?"))
+        self.assertIn("mesmo horário", self.ask("Ana", "Marca reunião amanhã às 16"))
+        self.assertIn("Desmarcado", self.ask("Ana", "Desmarca o dentista"))
+        self.assertEqual([e["text"] for e in self.x.d["compromissos"]], ["reunião"])
+
+    def test_nao_inventa_hora(self):
+        self.x.ha.talk = self.x.said = "Marca cinema no sábado à noite"
+        self.x.person = "Ana"
+        with self.assertRaisesRegex(RuntimeError, "Pergunte a que horas"):
+            self.x.call("ag_calendar", {"action": "add", "title": "cinema", "date": "2026-12-26", "time": "20:00"})
+        self.assertIn("A que horas", self.ask("Ana", "Marca teatro na sexta à noite"))
+        self.assertIn("teatro para sexta às 20 horas" if datetime.now().weekday() not in (2, 3) else "teatro para", self.ask("Ana", "Às oito"))
+        self.x.said, self.x.ha.talk = "às oito", "Marca cinema no sábado à noite às oito"
+        self.assertIn("às 20 horas", self.x.call("ag_calendar", {"action": "add", "title": "cinema", "date": "2099-12-26", "time": "20:00"})[1])
+        self.assertIn("amanhã às 20 horas", self.ask("Ana", "Passa o cinema para amanhã"))
+        self.assertIn("particular", self.ask("Ana", "O que a Bia tem na semana que vem?"))
+
+    def test_avisa_antes(self):
+        self.x.summon = lambda: None
+        self.ask("Ana", "Marca dentista amanhã às 15")
+        self.ask("Ana", "Marca yoga todo dia às 15")
+        self.ask("Ana", "Marca jantar amanhã às 15 na agenda da casa")
+        at = self.x.d["compromissos"][0]["t"]
+        with mock.patch.object(extras.time, "time", lambda: at - 31 * 60):
+            self.x.d["chamando"].clear()
+            self.x.tick(False)
+            self.assertFalse([c for c in self.x.d["chamando"] if c["text"] == "dentista"])
+        with mock.patch.object(extras.time, "time", lambda: at - 29 * 60):
+            for _ in range(3):
+                self.x.tick(False)
+        self.assertEqual(sorted(c["text"] for c in self.x.d["chamando"] if c["t"] == at), ["dentista", "yoga"])
+        self.assertEqual(len(self.said), 1)
+        self.assertIn("jantar", self.said[0])
+        self.assertGreater(self.x.d["compromissos"][1]["ring"], at)          # a yoga já espera o dia seguinte
+
+    def test_muda_nome_e_esquece(self):
+        self.ask("Ana", "Marca dentista amanhã às 15")
+        self.x.renamed("Ana", "Aninha")
+        self.assertIn("dentista", self.ask("Aninha", "O que eu tenho amanhã?"))
+        self.x.forgotten("Aninha")
+        self.assertEqual(self.x.d["compromissos"], [])
 
 
 class Texto(unittest.TestCase):

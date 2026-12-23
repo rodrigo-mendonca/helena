@@ -19,7 +19,7 @@ A Helena roda no seu computador. O projeto não tem servidor, não cria conta, n
 O som do microfone, fora da ligação com os seus outros cômodos, e as assinaturas de voz.
 
 ## O que fica guardado neste computador
-- Assinaturas de voz, notas, aniversários, lembretes e o registro do que foi dito, na pasta `dados`.
+- Assinaturas de voz, notas, aniversários, agendas, lembretes e o registro do que foi dito, na pasta `dados`.
 - O token do Home Assistant, no arquivo `.env`.
 
 Ninguém além de quem usa este computador tem acesso. Ao remover o programa, você escolhe se quer apagar tudo.

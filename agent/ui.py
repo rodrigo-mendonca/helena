@@ -20,7 +20,7 @@ DID = {"HassTurnOn": "Ligou", "HassTurnOff": "Desligou", "HassSetPosition": "Aju
        "get_items": "Leu a lista", "GetDateTime": "Viu a hora", "pc_open_app": "Abriu", "pc_window": "Mexeu na janela", "pc_list_windows": "Viu as janelas",
        "pc_volume": "Ajustou o volume", "pc_media": "Controlou a mídia", "pc_open_url": "Abriu o site", "pc_web_search": "Abriu a pesquisa",
        "pc_type": "Digitou", "pc_keys": "Usou o atalho", "pc_click": "Clicou em", "pc_click_visual": "Clicou em", "pc_look": "Olhou a tela", "pc_mouse": "Mexeu o mouse", "pc_deskdive": "Testou o DeskDive",
-       "pc_lock": "Bloqueou o PC", "pc_power": "Energia do PC", "ag_search": "Pesquisou", "ag_reminder": "Lembretes", "ag_watch": "Avisos",
+       "pc_lock": "Bloqueou o PC", "pc_power": "Energia do PC", "ag_search": "Pesquisou", "ag_reminder": "Lembretes", "ag_watch": "Avisos", "ag_calendar": "Agenda",
        "ag_memory": "Memória", "ag_routine": "Rotinas", "alexa_comando": "Pediu à Alexa:", "falar_mensagem_personalizada": "Falou pela Alexa:",
        "camera_tirar_foto": "Fotografou:", "ao_vivo": "Abriu a câmera:", "vou_jogar": "Preparou a casa para jogar", "HassVacuumCleanArea": "Mandou aspirar", "HassStopMoving": "Parou",
        "HassMediaPrevious": "Voltou a faixa", "HassSetVolumeRelative": "Ajustou o volume", "HassMediaPlayerMute": "Silenciou", "HassMediaPlayerUnmute": "Tirou do mudo",
@@ -30,7 +30,7 @@ PLACES = {"light": "luzes", "cover": "persianas", "climate": "ar-condicionado", 
 
 def describe(name, a):
     """"intent__HassTurnOff", {"area": "Cozinha", "domain": ["light"]} -> "Desligou luzes · Cozinha"."""
-    what = a.get("name") or a.get("query") or a.get("text") or a.get("url") or a.get("keys") or a.get("description") or a.get("comando") or a.get("mensagem") or a.get("camera") or ""
+    what = a.get("name") or a.get("title") or a.get("query") or a.get("text") or a.get("url") or a.get("keys") or a.get("description") or a.get("comando") or a.get("mensagem") or a.get("camera") or ""
     if a.get("comodo"):
         what += f" · {a['comodo']}"
     if not what and a.get("domain"):
@@ -54,7 +54,7 @@ def action(name, a):
              "HassSetVolume": ("sound", "sound"), "HassMediaPause": ("sound", "sound"), "HassMediaUnpause": ("sound", "sound"), "HassMediaNext": ("sound", "sound"),
              "HassListAddItem": ("note", "list"), "alexa_comando": ("sound", "sound"), "falar_mensagem_personalizada": ("sound", "sound"), "camera_tirar_foto": ("look", "target"), "ao_vivo": ("look", "target"), "get_items": ("note", "list"), "pc_volume": ("sound", "sound"), "pc_media": ("sound", "sound"),
              "pc_look": ("look", "target"), "pc_mouse": ("pc", "target"), "pc_deskdive": ("look", "target"), "pc_click_visual": ("look", "target"), "pc_lock": ("pc", "lock"), "pc_power": ("pc", "lock"), "pc_web_search": ("search", "globe"),
-             "ag_search": ("search", "globe"), "ag_reminder": ("note", "clock"), "ag_watch": ("note", "clock"), "ag_memory": ("note", "list"), "ag_routine": ("note", "list")}
+             "ag_search": ("search", "globe"), "ag_reminder": ("note", "clock"), "ag_watch": ("note", "clock"), "ag_calendar": ("note", "clock"), "ag_memory": ("note", "list"), "ag_routine": ("note", "list")}
     kind, icon = fixed.get(n) or (("pc", "window") if n.startswith("pc_") else ("home", icon) if n.startswith("Hass") else ("check", "house"))
     return {"kind": kind, "icon": icon, "on": n != "HassTurnOff" and a.get("position") != 0}
 

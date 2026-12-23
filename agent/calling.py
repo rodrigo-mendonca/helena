@@ -157,10 +157,13 @@ class Calling:
             self.extras.d["chamando"] = [x for x in self.extras.d["chamando"] if x not in items]
             self.extras.save()
         from .extras import when
-        notes, tasks = [x for x in items if not x.get("commands")], [x for x in items if x.get("commands")]
+        events = [x for x in items if x.get("event")]
+        notes, tasks = [x for x in items if not x.get("commands") and not x.get("event")], [x for x in items if x.get("commands")]
         late = lambda x: f" Era para {when(x['t'])}." if time.time() - x["t"] > 420 else ""
         if self.ui:
             self.ui.show("alarm", "bell", "; ".join(x["text"] for x in items))
+        for i, x in enumerate(events):
+            say(("Você também tem " if i else "Você tem " if called and run else f"{who}, você tem ") + self.extras.reminder_of(x) + ".")
         for i, x in enumerate(notes):
             start = f"{who}, você pediu" if not run else "Você pediu" if called else f"{who}, antes que eu esqueça, você pediu"
             say((f"{start} para eu te lembrar " if not i else "Também pediu para te lembrar ") + about(x["text"]) + "." + late(x))

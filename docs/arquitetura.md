@@ -25,6 +25,7 @@ As permissões e confirmações ficam no código (`agent/access.py`, `agent/ha.p
 | `agent/access.py` | apresentação e permissões |
 | `agent/agenda.py` | entende "toda sexta às seis me lembra..." sem o LLM |
 | `agent/calling.py` | chama a pessoa na hora do lembrete e espera a resposta |
+| `agent/compromissos.py` | agenda de cada pessoa e da casa |
 | `agent/extras.py` | pesquisa, lembretes, avisos, memória e rotinas |
 | `agent/audio.py` | microfone, eco, Whisper e voz |
 | `agent/system.py` | ícone, início automático, jogos e recuperação de quedas |
