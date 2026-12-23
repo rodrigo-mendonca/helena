@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.wav binary
+*.vrm binary
+*.woff2 binary
+*.ico binary
+*.png binary
+*.jpg binary
+web/vendor.js linguist-vendored -diff

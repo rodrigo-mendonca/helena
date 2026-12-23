@@ -1,0 +1,23 @@
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchaudio==2.11.0+cu128
+transformers==5.15.1
+faster-qwen3-tts==0.5.4
+faster-whisper==1.2.1
+ctranslate2==4.9.4
+numpy
+httpx
+sounddevice
+wyoming
+onnxruntime
+rapidfuzz
+pycaw
+uiautomation
+piper-tts
+pillow
+livekit==1.4.0
+sherpa-onnx==2.0.4
+pystray==0.19.5
+ddgs==9.16.1
+cryptography
+# Voz OmniVoice, à parte (as dependências declaradas trazem coisas que não usamos): pip install --no-deps omnivoice==0.2.1

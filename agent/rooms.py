@@ -1,0 +1,297 @@
+"""Outros cômodos: aparelhos na rede local (satelite/helena_sala.py) mandam o microfone e tocam a voz.
+Cada um tem a própria conversa, mas casa, PC, LLM e pessoas são os mesmos.
+
+Segurança: TLS com certificado próprio, que o aparelho confere pela impressão digital, mais uma senha aleatória.
+As duas vão no código de conexão (dados/rede.json). Só aceita a rede local.
+Mensagens: 1 letra + tamanho (uint32) + dados. Do aparelho: A (som). Para o aparelho: V (voz), X (cale-se), P (vivo)."""
+import base64, copy, hashlib, hmac, ipaddress, json, os, queue, re, secrets, select, socket, ssl, struct, subprocess, threading, time
+import numpy as np
+from .audio import FRAME, RATE, Speaker
+from .common import CFG, NOME, ROOT, log, norm, save_json
+
+C = CFG.get("rede", {})
+PORT = C.get("porta", 8766)
+KEYS, CERT = ROOT / "dados/rede.json", ROOT / "dados/rede.pem"
+AHEAD = 0.2                                    # segundos de voz enviados adiantado
+HEAD = struct.Struct("<cI")
+MAX = 1 << 16
+
+
+def lan_ip():
+    """O endereço deste PC na rede da casa: o que ele usa para falar com o Home Assistant."""
+    host = re.sub(r"^\w+://|[:/].*$", "", CFG["ha"]["url"]) or "192.0.2.1"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect((host, 9))                   # UDP: não envia nada, só escolhe a rota
+        return s.getsockname()[0]
+
+
+def keys():
+    """Senha e certificado; criados na primeira vez. Apagar dados/rede.* desconecta todos os aparelhos."""
+    if not KEYS.exists() or not CERT.exists():
+        from datetime import datetime, timedelta, timezone
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization as z
+        from cryptography.hazmat.primitives.asymmetric import ec
+        key, name = ec.generate_private_key(ec.SECP256R1()), x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "helena")])
+        now = datetime.now(timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(days=1))
+                .not_valid_after(now + timedelta(days=7300)).sign(key, hashes.SHA256()))
+        CERT.parent.mkdir(exist_ok=True)
+        CERT.write_bytes(key.private_bytes(z.Encoding.PEM, z.PrivateFormat.PKCS8, z.NoEncryption()) + cert.public_bytes(z.Encoding.PEM))
+        save_json(KEYS, {"senha": secrets.token_urlsafe(24), "digital": hashlib.sha256(cert.public_bytes(z.Encoding.DER)).hexdigest()})
+    return json.loads(KEYS.read_text(encoding="utf-8"))
+
+
+def code():
+    k = keys()
+    raw = json.dumps({"h": [lan_ip(), socket.gethostname() + ".local"], "p": PORT, "s": k["senha"], "d": k["digital"]})
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+class Wire:
+    """Conexão cifrada usada por duas threads, uma lê e a outra escreve. O OpenSSL não permite as duas ao mesmo tempo."""
+
+    def __init__(self, sock, wait):
+        self.sock, self.wait, self.lock = sock, wait, threading.Lock()
+        sock.setblocking(False)
+
+    def _do(self, f):
+        while True:
+            with self.lock:
+                try:
+                    return f()
+                except ssl.SSLWantReadError:
+                    r, w = [self.sock], []
+                except ssl.SSLWantWriteError:
+                    r, w = [], [self.sock]
+            if not any(select.select(r, w, [], self.wait)):
+                raise OSError("a rede parou de responder")
+
+    def recv(self, n):
+        return self._do(lambda: self.sock.recv(n))
+
+    def sendall(self, data):
+        view = memoryview(data)
+        while view:
+            view = view[self._do(lambda: self.sock.send(view)):]
+
+    def close(self):
+        self.sock.close()
+
+
+class Link:
+    """Uma conexão. Quem escreve é uma thread só, para uma rede lenta não travar a voz."""
+
+    def __init__(self, sock):
+        self.sock, self.q, self.alive = sock, queue.Queue(400), True
+        threading.Thread(target=self._send, daemon=True).start()
+
+    def put(self, kind, data=b""):
+        try:
+            self.q.put_nowait(HEAD.pack(kind, len(data)) + data)
+        except queue.Full:
+            self.close()
+
+    def _send(self):
+        while self.alive:
+            try:
+                self.sock.sendall(self.q.get(timeout=4))
+            except queue.Empty:
+                self.put(b"P")
+            except (OSError, ValueError):
+                self.close()
+
+    def read(self):
+        def exact(n):
+            b = bytearray()
+            while len(b) < n:
+                x = self.sock.recv(n - len(b))
+                if not x:
+                    raise ConnectionError("fechou")
+                b += x
+            return bytes(b)
+        kind, n = HEAD.unpack(exact(HEAD.size))
+        if n > MAX:
+            raise ConnectionError("mensagem grande demais")
+        return kind, exact(n)
+
+    def close(self):
+        self.alive = False
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+class Out:
+    """Faz o papel da caixa de som: manda a voz no ritmo em que ela toca, para o corte ser imediato."""
+
+    def __init__(self, room, rate):
+        self.link, self.rate, self.end = room.link, rate, time.time()
+
+    def write(self, b):
+        if not self.link or not self.link.alive:
+            return
+        self.link.put(b"V", struct.pack("<I", self.rate) + bytes(b))
+        self.end = max(self.end, time.time()) + len(b) / 2 / self.rate
+        time.sleep(max(0, self.end - time.time() - AHEAD))
+
+    def abort(self):
+        if self.link:
+            self.link.put(b"X")
+
+    def stop(self):
+        time.sleep(max(0, self.end - time.time()))
+
+    def close(self):
+        pass
+
+
+class RoomSpeaker(Speaker):
+    def __init__(self, room, main):
+        self.room, self.base = room, main
+        super().__init__(mute=True, engine=main.engine)
+        self.mute, self.engine_lock, self.tail = False, main.engine_lock, 0.7
+
+    engine = property(lambda s: s.base.engine, lambda s, v: setattr(s.base, "engine", v))   # modo jogo troca a voz de todos
+
+    def open_out(self, rate):
+        return Out(self.room, rate)
+
+    def say(self, text):
+        if self.room.online():
+            super().say(text)
+
+
+def make_room(main, name):
+    class Room(type(main)):
+        def __init__(self):
+            self.main, self.room, self.rooms, self.link = main, name, {}, None
+            for k in ("ha", "pc", "people", "extras", "turn_lock"):
+                setattr(self, k, getattr(main, k))
+            self.fast, self.llm = copy.copy(main.fast), copy.copy(main.llm)
+            self.fast.area = next((v for k, v in main.fast.areas.items() if k == norm(name)), main.fast.area)
+            self.llm.hist, self.llm.context = [], self.context
+            self.speaker = RoomSpeaker(self, main.speaker)
+            self.fresh()
+            threading.Thread(target=self.voice_loop, daemon=True).start()
+
+        gaming = property(lambda s: main.gaming, lambda s, v: None)
+
+        def online(self):
+            return bool(self.link and self.link.alive)
+
+        def game_mode(self, on, how="manual"):
+            main.game_mode(on, how)
+
+        def announce(self, *a, **k):
+            main.announce(*a, **k)
+
+        def handle(self, *a, **k):
+            self.llm.keep = main.llm.keep
+            return super().handle(*a, **k)
+
+        def attach(self, link):
+            old, self.link = self.link, link
+            if old:
+                old.close()
+
+        def detach(self, link):
+            if self.link is link:
+                self.link = None
+                self.speaker.stop()
+                self.speaker.set_hold(False)
+                self.active, self.pending, self.calling, self.guest = False, None, None, None
+                self.reset_identity()
+
+        def sound_in(self, data):
+            talk, like = struct.unpack_from("<Bf", data)
+            x = np.frombuffer(data, np.int16, offset=5) if (len(data) - 5) % 2 == 0 else np.zeros(0, np.int16)
+            if len(x) in (FRAME, 2 * FRAME) and self.mic_in.qsize() < 100:
+                self.mic_in.put((x[:FRAME], x[FRAME:] if len(x) > FRAME else None, bool(talk), like))
+    return Room()
+
+
+class Server:
+    def __init__(self, agent, host="0.0.0.0", port=PORT):
+        self.a, self.key, self.bad = agent, keys(), {}
+        ip = lan_ip()
+        self.nets = [ipaddress.ip_network(n, strict=False) for n in C.get("redes") or [ip + "/24"]]
+        self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.tls.load_cert_chain(CERT)
+        self.lock = threading.Lock()
+        self.sock = socket.create_server((host, port))
+        threading.Thread(target=self._accept, daemon=True).start()
+        log(f"Outros cômodos: porta {port}, redes {', '.join(map(str, self.nets))}")
+
+    def _accept(self):
+        while True:
+            try:
+                s, (ip, _) = self.sock.accept()
+            except OSError:
+                return
+            n, t = self.bad.get(ip, (0, 0))
+            if not any(ipaddress.ip_address(ip) in x for x in self.nets) or n >= 5 and time.time() - t < 60:
+                s.close()                      # fora da rede da casa, ou errou a senha várias vezes
+                continue
+            threading.Thread(target=self._serve, args=(s, ip), daemon=True).start()
+
+    def _serve(self, s, ip):
+        link = room = None
+        try:
+            s.settimeout(10)
+            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            link = Link(Wire(self.tls.wrap_socket(s, server_side=True), 10))
+            kind, data = link.read()
+            hello = json.loads(data) if kind == b"H" else {}
+            if not hmac.compare_digest(str(hello.get("senha", "")).encode(), self.key["senha"].encode()):
+                self.bad[ip] = (self.bad.get(ip, (0, 0))[0] + 1, time.time())
+                log(f"[aparelho recusado: {ip}, código errado]")
+                return
+            self.bad.pop(ip, None)
+            name = re.sub(r"[^\w \-]", "", str(hello.get("sala", ""))).strip()[:30] or "Sala"
+            with self.lock:
+                if name not in self.a.rooms and len(self.a.rooms) >= 12:
+                    return
+                room = self.a.rooms.get(name) or make_room(self.a, name)
+                end = time.time() + 5
+                while not hasattr(room, "mic_in") and time.time() < end:
+                    time.sleep(0.02)
+                room.attach(link)
+                self.a.rooms[name] = room
+            link.put(b"P")
+            log(f"[{name} conectado: {ip}; pedidos sem cômodo valem para {room.fast.area}]")
+            while link.alive:
+                kind, data = link.read()
+                if kind == b"A" and len(data) > 5 and room.link is link:
+                    room.sound_in(data)
+        except (OSError, ValueError, struct.error, AttributeError) as e:   # ValueError: fechou enquanto lia
+            if room:
+                log(f"[{room.room} desconectado: {str(e)[:80] or type(e).__name__}]")
+        finally:
+            if room:
+                room.detach(link)
+            link.close() if link else s.close()
+
+    def guide(self):
+        """Abre as instruções com o comando já pronto para o aparelho."""
+        f = ROOT / "dados/conectar.txt"
+        user = "pi@raspberrypi.local"
+        f.write_text(f"""CONECTAR OUTRO CÔMODO
+
+1. No PC, copie os arquivos para o Raspberry (troque {user} pelo seu usuário e endereço):
+
+scp "{ROOT / 'satelite'}\\*" {user}:
+
+2. No Raspberry, com o microfone e a caixa ligados (troque "Quarto" pelo nome do cômodo, igual ao do Home Assistant):
+
+bash instalar.sh "Quarto" {code()}
+
+Ele instala, testa o som e passa a ligar sozinho. Depois é só dizer "{NOME}" perto dele.
+
+O código acima é uma senha: não o envie a ninguém. Para trocar, feche a assistente, apague
+dados\\rede.json e dados\\rede.pem, abra de novo e repita o passo 2 em cada aparelho.
+""", encoding="utf-8")
+        subprocess.Popen(["notepad.exe", str(f)])

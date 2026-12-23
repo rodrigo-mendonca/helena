@@ -1,0 +1,25 @@
+name: Versão
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  compilar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy rapidfuzz httpx
+      - run: python -X utf8 -m unittest discover testes
+      - name: A tag e o arquivo VERSAO devem ser iguais
+        shell: bash
+        run: test "v$(tr -d '\r\n' < VERSAO)" = "$GITHUB_REF_NAME"
+      - run: python -X utf8 ferramentas/compilar.py
+      - name: Publicar
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/Helena.exe dist/Helena.exe.sha256 --draft --generate-notes --title "Helena $GITHUB_REF_NAME"

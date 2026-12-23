@@ -1,0 +1,107 @@
+# Só os modelos pesados ficam no Docker. Microfone, palavra de ativação, voz (Piper)
+# e controle do PC rodam nativos no Windows, na pasta agent.
+# As portas ficam presas a 127.0.0.1: nenhum destes serviços tem senha.
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+      - "[::1]:11434:11434"   # "localhost" costuma tentar IPv6 primeiro
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+      - OLLAMA_NUM_PARALLEL=1
+      # Dois modelos + Whisper não cabem em 16 GB; troca em vez de cair para a CPU.
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - NVIDIA_VISIBLE_DEVICES=all
+      # Guarda no volume o código compilado para a GPU; sem isso, a 1ª carga leva mais de 1 min.
+      - CUDA_CACHE_PATH=/root/.ollama/cuda-cache
+      - CUDA_CACHE_MAXSIZE=4294967296
+    deploy: &gpu
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    networks:
+      - assistant
+
+  wyoming-whisper:
+    # A imagem publicada só usa CPU. Esta é a Dockerfile.gpu oficial, em commit fixo.
+    image: wyoming-whisper:gpu
+    build:
+      context: https://github.com/OHF-Voice/wyoming-faster-whisper.git#84d59ddbd4c072b7633ae265d5100f38264c372c
+      dockerfile: Dockerfile.gpu
+    pull_policy: missing
+    container_name: wyoming-whisper
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:10300:10300"
+      - "[::1]:10300:10300"
+    volumes:
+      - whisper_data:/data
+    command:
+      - --stt-library
+      - faster-whisper
+      - --model
+      - large-v3-turbo
+      - --language
+      - pt
+      - --beam-size
+      - "1"
+      # Só contexto neutro. Nunca ponha comandos, "sim" ou "confirmo" aqui:
+      # em ruído, o Whisper repete este texto e poderia aprovar uma ação.
+      - --initial-prompt
+      - "Conversa em português do Brasil com a assistente ${ASSISTENTE_NOME:-Helena}."
+      - --vad-filter
+    deploy: *gpu
+    networks:
+      - assistant
+
+  # Opcionais (docker compose --profile extras up -d): o agente não usa estes dois,
+  # mas servem se você quiser ligar satélites de voz do Home Assistant.
+  wyoming-piper:
+    profiles: ["extras"]
+    image: rhasspy/wyoming-piper:latest
+    container_name: wyoming-piper
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:10200:10200"
+    volumes:
+      - piper_data:/data
+    command:
+      - --voice
+      - pt_BR-faber-medium
+    networks:
+      - assistant
+
+  wyoming-openwakeword:
+    profiles: ["extras"]
+    image: rhasspy/wyoming-openwakeword:latest
+    container_name: wyoming-openwakeword
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:10400:10400"
+    volumes:
+      - openwakeword_data:/data
+    command:
+      - --preload-model
+      - ok_nabu
+    networks:
+      - assistant
+
+volumes:
+  ollama_data:
+  whisper_data:
+  piper_data:
+  openwakeword_data:
+
+networks:
+  assistant:
+    driver: bridge

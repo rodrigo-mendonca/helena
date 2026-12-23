@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Helena em outro cômodo: manda o microfone deste aparelho para o PC e toca a resposta.
+Uso: python3 helena_sala.py --sala "Quarto" --codigo CODIGO     (o código sai do ícone da Helena, no PC)
+Precisa de numpy e sounddevice. Com livekit, dá para interromper a fala dela mesmo com a caixa alta."""
+import argparse, base64, hashlib, json, os, queue, select, socket, ssl, struct, sys, threading, time
+from collections import deque
+import numpy as np
+import sounddevice as sd
+
+RATE, FRAME = 16000, 1280                      # 80 ms
+HEAD = struct.Struct("<cI")
+
+
+class Wire:
+    """Conexão cifrada usada por duas threads, uma lê e a outra escreve. O OpenSSL não permite as duas ao mesmo tempo."""
+
+    def __init__(self, sock, wait):
+        self.sock, self.wait, self.lock = sock, wait, threading.Lock()
+        sock.setblocking(False)
+
+    def _do(self, f):
+        while True:
+            with self.lock:
+                try:
+                    return f()
+                except ssl.SSLWantReadError:
+                    r, w = [self.sock], []
+                except ssl.SSLWantWriteError:
+                    r, w = [], [self.sock]
+            if not any(select.select(r, w, [], self.wait)):
+                raise OSError("a rede parou de responder")
+
+    def recv(self, n):
+        return self._do(lambda: self.sock.recv(n))
+
+    def sendall(self, data):
+        view = memoryview(data)
+        while view:
+            view = view[self._do(lambda: self.sock.send(view)):]
+
+    def close(self):
+        self.sock.close()
+
+
+class Echo:
+    """Tira do microfone o que sai na caixa. Sem livekit, só mede a semelhança com o que está tocando."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.far, self.w, self.r = np.zeros(8 * RATE, np.int16), 0, 0
+        self.ref, self.until = np.zeros(RATE, np.float32), 0.0
+        try:
+            from livekit import rtc
+            self.rtc, self.apm = rtc, rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True)
+        except Exception:
+            self.apm = None
+            print("Sem livekit: para interromper, fale mais alto que a caixa.")
+
+    def played(self, x):
+        with self.lock:
+            self.w = max(self.w, int(time.perf_counter() * RATE))
+            self.far[np.arange(self.w, self.w + len(x)) % len(self.far)] = x
+            self.w += len(x)
+            self.ref = np.concatenate([self.ref[len(x):], x.astype(np.float32)])
+            self.until = time.time() + 0.35
+
+    def likeness(self, mic):
+        m, r = np.diff(mic.astype(np.float32)), np.diff(self.ref)
+        n = len(m) + len(r)
+        c = np.fft.irfft(np.fft.rfft(r, n) * np.conj(np.fft.rfft(m, n)), n)[:len(r) - len(m)]
+        e = np.concatenate([[0], np.cumsum(r * r)])
+        e = np.sqrt(np.maximum(e[len(m):len(r)] - e[:len(r) - len(m)], 1)) * (np.linalg.norm(m) + 1)
+        return float(np.max(np.abs(c) / e))
+
+    def clean(self, mic):
+        with self.lock:
+            start = int(time.perf_counter() * RATE) - len(mic)
+            if abs(start - self.r) > RATE // 20:
+                self.r = start
+            at = np.arange(self.r, self.r + len(mic)) % len(self.far)
+            far = self.far[at].copy()
+            self.far[at] = 0
+            self.r += len(mic)
+        out = []
+        for i in range(0, len(mic), 160):
+            f = lambda x: self.rtc.AudioFrame(bytearray(x[i:i + 160].astype(np.int16).tobytes()), RATE, 1, 160)
+            self.apm.process_reverse_stream(f(far))
+            m = f(mic)
+            self.apm.process_stream(m)
+            out.append(np.frombuffer(bytes(m.data), np.int16))
+        return np.concatenate(out)
+
+
+def fit(x, a, b):
+    """Muda a taxa de amostragem."""
+    if a == b:
+        return x
+    if a % b == 0:                             # 48 mil -> 16 mil: média, para não criar chiado
+        k = a // b
+        return x[:len(x) // k * k].reshape(-1, k).mean(1).astype(np.int16)
+    n = round(len(x) * b / a)
+    return np.interp(np.arange(n) * a / b, np.arange(len(x)), x).astype(np.int16)
+
+
+def find(name, kind):
+    if not name:
+        return None
+    for i, d in enumerate(sd.query_devices()):
+        if name.lower() in d["name"].lower() and d[f"max_{kind}_channels"] > 0:
+            return i
+    sys.exit(f"Não achei o dispositivo de áudio: {name}")
+
+
+def pick(kind, dev, rates):
+    check = sd.check_input_settings if kind == "input" else sd.check_output_settings
+    for r in rates:
+        try:
+            check(device=dev, channels=1, dtype="int16", samplerate=r)
+            return r
+        except sd.PortAudioError:
+            pass
+    return rates[0]
+
+
+class Room:
+    def __init__(self, a):
+        raw = json.loads(base64.urlsafe_b64decode(a.codigo + "=" * (-len(a.codigo) % 4)))
+        self.hosts, self.port, self.key, self.print = raw["h"], raw["p"], raw["s"], raw["d"]
+        self.name, self.dev = a.sala, (find(a.microfone, "input"), find(a.caixa, "output"))
+        self.q, self.echo = queue.Queue(60), Echo()
+        self.play, self.lock, self.on = deque(), threading.Lock(), False
+        self.rin, self.rout = pick("input", self.dev[0], (RATE, 48000)), pick("output", self.dev[1], (24000, 48000))
+
+    # --- som
+    def mic(self, data, *_):
+        if not self.on:
+            return
+        x = fit(np.frombuffer(bytes(data), np.int16), self.rin, RATE)
+        clean, talk = self.echo.clean(x) if self.echo.apm else None, time.time() < self.echo.until
+        msg = struct.pack("<Bf", talk, self.echo.likeness(x) if talk else 0.0) + x.tobytes() + (clean.tobytes() if clean is not None else b"")
+        try:
+            self.q.put_nowait((b"A", msg))
+        except queue.Full:
+            pass                               # rede parada: perde este pedaço, não a conexão
+
+    def speaker(self, out, n, *_):
+        need, parts = n, []
+        with self.lock:
+            while need and self.play:
+                x = self.play.popleft()
+                if len(x) > need:
+                    self.play.appendleft(x[need:])
+                    x = x[:need]
+                parts.append(x)
+                need -= len(x)
+        x = np.concatenate(parts) if parts else np.zeros(0, np.int16)
+        if len(x):
+            self.echo.played(fit(x, self.rout, RATE))
+        out[:] = np.concatenate([x, np.zeros(need, np.int16)]).tobytes()
+
+    # --- rede
+    def connect(self):
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE   # o certificado é próprio: conferimos a impressão digital
+        last = OSError("nenhum endereço no código")
+        for h in self.hosts:
+            try:
+                s = socket.create_connection((h, self.port), 5)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                s = tls.wrap_socket(s)
+                if hashlib.sha256(s.getpeercert(True)).hexdigest() != self.print:
+                    s.close()
+                    raise OSError("quem respondeu não é a Helena deste código")
+                s = Wire(s, 12)
+                hello = json.dumps({"sala": self.name, "senha": self.key}).encode()
+                s.sendall(HEAD.pack(b"H", len(hello)) + hello)
+                return s
+            except OSError as e:
+                last = e
+        raise last
+
+    def read(self, s, n):
+        b = bytearray()
+        while len(b) < n:
+            x = s.recv(n - len(b))
+            if not x:
+                raise OSError("a Helena fechou a conexão")
+            b += x
+        return bytes(b)
+
+    def send(self, s):
+        try:
+            while self.on:
+                try:
+                    k, d = self.q.get(timeout=1)
+                except queue.Empty:
+                    continue
+                s.sendall(HEAD.pack(k, len(d)) + d)
+        except (OSError, ValueError):
+            s.close()
+
+    def run(self):
+        block = FRAME * self.rin // RATE
+        said = None
+        while True:
+            s = None
+            try:
+                s = self.connect()
+                with sd.RawInputStream(self.rin, block, dtype="int16", channels=1, device=self.dev[0], callback=self.mic), \
+                        sd.RawOutputStream(self.rout, self.rout // 50, dtype="int16", channels=1, device=self.dev[1], callback=self.speaker):
+                    while True:
+                        k, n = HEAD.unpack(self.read(s, HEAD.size))
+                        d = self.read(s, n)
+                        if not self.on:        # a primeira resposta confirma que o código foi aceito
+                            self.on, said = True, None
+                            print(f"Conectado. Diga Helena para começar. Cômodo: {self.name}", flush=True)
+                            threading.Thread(target=self.send, args=(s,), daemon=True).start()
+                        if k == b"V":
+                            x = fit(np.frombuffer(d, np.int16, offset=4), struct.unpack_from("<I", d)[0], self.rout)
+                            with self.lock:
+                                self.play.append(x)
+                        elif k == b"X":
+                            with self.lock:
+                                self.play.clear()
+            except (OSError, ValueError, sd.PortAudioError) as e:
+                if str(e) != said:
+                    said = str(e)
+                    print("Sem conexão; tentando de novo:", said, flush=True)
+            finally:
+                self.on = False
+                if s:
+                    s.close()
+                with self.lock:
+                    self.play.clear()
+                while not self.q.empty():
+                    self.q.get_nowait()
+            time.sleep(3)
+            sd._terminate()                    # enxerga microfone ou caixa religados
+            sd._initialize()
+
+
+def test(a):
+    """Grava 3 segundos e toca de volta."""
+    i, o = find(a.microfone, "input"), find(a.caixa, "output")
+    r = pick("input", i, (RATE, 48000))
+    print("Fale alguma coisa por 3 segundos...", flush=True)
+    x = sd.rec(3 * r, samplerate=r, channels=1, dtype="int16", device=i, blocking=True)[:, 0]
+    level = int(np.abs(x.astype(int)).max())
+    print(f"Volume captado: {level} de 32767" + (" (muito baixo: confira o microfone)" if level < 500 else ". Tocando de volta..."), flush=True)
+    w = pick("output", o, (24000, 48000))
+    sd.play(fit(x, r, w), w, device=o, blocking=True)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--sala", default=os.environ.get("HELENA_SALA", "Sala"), help="nome do cômodo, igual ao do Home Assistant")
+    p.add_argument("--codigo", default=os.environ.get("HELENA_CODIGO"), help="código de conexão")
+    p.add_argument("--microfone", default=os.environ.get("HELENA_MICROFONE", ""), help="parte do nome; vazio = padrão")
+    p.add_argument("--caixa", default=os.environ.get("HELENA_CAIXA", ""), help="parte do nome; vazio = padrão")
+    p.add_argument("--testar", action="store_true", help="grava e toca de volta")
+    p.add_argument("--listar", action="store_true", help="mostra os dispositivos de áudio")
+    a = p.parse_args()
+    if a.listar:
+        print(sd.query_devices())
+    elif a.testar:
+        test(a)
+    elif not a.codigo:
+        sys.exit("Falta o --codigo (ícone da Helena no PC > Conectar outro cômodo).")
+    else:
+        Room(a).run()

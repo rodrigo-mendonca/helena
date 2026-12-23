@@ -1,0 +1,36 @@
+# Seu: nunca publique
+.env
+*.anterior
+config.local.toml
+dados/
+personalizar/*
+!personalizar/LEIAME.md
+voz.log
+
+# Baixado pelo Helena.exe (veja agent/preparar.py)
+models/
+web/*.vrm
+*.baixando
+
+# Amostras locais e vozes sem origem comprovada
+amostras/
+voices/suave.*
+voices/jovem.*
+voices/grave.*
+
+.venv/
+__pycache__/
+*.pyc
+.claude/
+.vscode/
+.idea/
+
+# Compilado por ferramentas/compilar.py e instalado pelo Helena.exe
+dist/
+Helena.exe
+python/
+python.novo/
+arquivos.txt
+ollama/
+ollama.novo/
+ollama.zip

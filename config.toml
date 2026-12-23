@@ -1,0 +1,98 @@
+# Padrões do projeto. Não edite aqui: o que for seu vai em config.local.toml, que vence este arquivo e fica fora do Git.
+# O Helena.exe cria e atualiza esse arquivo por você.
+
+[ha]
+url = ""              # Home Assistant, ex.: "http://homeassistant.local:8123/api/mcp/assist". Vazio: funciona sem a casa
+area_padrao = ""      # cômodo deste PC, usado em "apaga a luz", sem dizer onde
+# Desligar estes itens sempre pede confirmação por voz.
+protegidos = []        # ex.: ["PC", "Tomada"]
+
+[llm]
+# Quem pensa: "ollama" (tudo neste PC), "claude" (Claude Code), "codex", "grok" (Grok Build) ou "antigravity".
+# Fora o ollama, o que você fala e a lista de dispositivos vão para a empresa do serviço escolhido.
+cerebro = "ollama"
+modelo_nuvem = ""     # vazio = o recomendado para o serviço (Claude Code: haiku, o mais rápido)
+imagens_na_nuvem = false   # true: fotos das câmeras e da tela também podem ir para o serviço
+# Só para o ollama:
+url = "http://127.0.0.1:11434"
+modelo = "qwen3.5:9b"
+contexto = 10240
+
+[servicos]
+docker = false        # true: Whisper e Ollama em contêineres (compose.yaml), em vez de direto no Windows
+
+[stt]                 # só com docker = true
+host = "127.0.0.1"
+porta = 10300
+
+[voz]
+motor = "omni"        # "omni" (OmniVoice), "qwen" (começa a falar 0,6 s antes) ou "piper" (leve, robótico)
+omni = "k2-fsa/OmniVoice"   # licença: só uso pessoal, não comercial
+passos = 32           # OmniVoice: 32 = melhor som; 20 = responde 0,3 s mais rápido
+voz = "paulista"      # arquivos em voices: paulista, capital (São Paulo), conversa ou brasileira
+qwen = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"   # o 1.7B satura 16 GB junto do LLM e deixa tudo lento
+piper = "models/piper/pt_BR-helena-medium.onnx"   # reserva e modo jogo
+
+[audio]
+# Vazio = dispositivo padrão do Windows. Ou parte do nome, ex.: "Brio 100"
+# Vazio também acompanha a troca do padrão no Windows, sem reiniciar.
+microfone = ""
+saida = ""
+cancelar_eco = true   # permite interromper mesmo usando caixa de som
+
+[ativacao]
+# Qualquer nome serve; o Whisper o reconhece. O primeiro é como ela se apresenta.
+# Melhores nos testes: Helena, Sofia, Marina, Atena, Luísa, Cecília, Sexta-feira.
+nomes = ["Helena"]
+# Estas encerram na hora. Para qualquer outra despedida, ela mesma decide.
+encerrar = [
+  "terminar", "termina", "terminamos", "pode terminar", "vamos terminar", "encerrar", "encerra", "pode encerrar",
+  "encerrar sessao", "finalizar", "finaliza", "pode finalizar", "tchau", "tchau tchau", "ate mais", "ate logo",
+  "ate amanha", "boa noite tchau", "e so isso", "era so isso", "so isso", "so isso obrigado", "so isso obrigada",
+  "pode descansar", "pode dormir", "vai dormir", "esta dispensada", "para de ouvir", "pode parar de ouvir",
+]
+silencio_ms = 450     # pausa que encerra cada comando
+max_fala_s = 15
+
+[deskdive]
+exe = ""              # opcional: clique pela aparência. Vazio = procura sozinho
+
+[avisos]
+# Nesse período, "me avisa quando..." só mostra uma notificação. Timers e lembretes sempre falam.
+silencio = ["23:00", "07:00"]
+
+[jogos]
+automatico = true     # libera a placa de vídeo quando um jogo abre e volta quando ele fecha
+programas = []        # jogos fora da Steam, Epic, Xbox etc., ex.: ["MeuJogo.exe"]
+
+[permissoes]
+exigir = true                 # false: atende qualquer pessoa
+administrador = ""            # só vale na primeira vez; depois, mude por voz ou pelo ícone
+
+[interface]
+ilha = true           # com a tela minimizada, mostra o estado dela no topo do monitor
+ativa = true          # tela no navegador, só neste PC
+abrir = true          # abre a janela quando você inicia a assistente (não abre ao ligar o Windows)
+porta = 8765
+musica = ["Spotify.exe", "AppleMusic.exe", "Deezer.exe", "TIDAL.exe", "Amazon Music.exe", "foobar2000.exe", "Microsoft.Media.Player.exe"]   # ela dança quando um destes toca; [] desliga
+animacoes = true      # false deixa a personagem quase parada
+
+[personagem]
+arquivo = "helena.vrm"   # ou um .vrm seu, guardado em personalizar/ (o VRoid Studio, gratuito, cria um)
+cabelo = "castanho"   # castanho, ruivo, preto, loiro, rosa, azul, roxo, verde, prata ou duas cores: ["#702612", "#de6838"] (sombra, luz)
+olhos = "castanho"    # castanho, mel, verde, azul, cinza, violeta ou duas cores
+pele = ""             # vazio = a do modelo; ou uma cor, ex.: "#e8b796"
+
+[cores]               # cor da tela em cada estado
+esperando = "#8b94b8"
+ouvindo = "#3ddc97"
+pensando = "#5aa9ff"
+falando = "#ffb347"
+mudo = "#ff6b6b"
+jogo = "#b18cff"
+
+[rede]
+# Outros aparelhos da casa (Raspberry Pi com microfone e caixa) falam com ela pela rede local. Veja "Outros cômodos" no README.
+ativa = false         # o configurador pergunta se você quer ligar
+porta = 8766
+redes = []            # vazio = só a rede deste PC (ex.: 192.168.0.*). Ou liste: ["192.168.0.0/24"]

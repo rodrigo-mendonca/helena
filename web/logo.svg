@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Logo: balão de fala com um H feito de ondas de som">
+  <path d="M34 8h60a26 26 0 0 1 26 26v50a26 26 0 0 1-26 26H46l-22 14c-3 2-6 0-5-4l3-13A26 26 0 0 1 8 84V34A26 26 0 0 1 34 8z" fill="#1b2140"/>
+  <g stroke-linecap="round" stroke-width="11">
+    <path d="M35 34v50M93 34v50" stroke="#fbfaff"/>
+    <path d="M49.5 54v10M64 46v26M78.5 54v10" stroke="#ffb347"/>
+  </g>
+</svg>

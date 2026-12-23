@@ -1,0 +1,16 @@
+name: Testes
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy rapidfuzz httpx
+      - run: python -m compileall -q agent satelite ferramentas
+      - run: python -X utf8 -m unittest discover testes
+      - run: python -X utf8 ferramentas/compilar.py

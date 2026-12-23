@@ -1,0 +1,45 @@
+# Por dentro
+
+```
+microfone > cancelamento de eco > Whisper > nome e voz reconhecidos > permissão
+   > atalho rápido (agent/fast.py) ou cérebro (agent/cerebro.py)
+   > Home Assistant, Windows ou extras > voz e tela
+```
+
+As permissões e confirmações ficam no código (`agent/access.py`, `agent/ha.py`, `agent/pc.py`). O modelo de linguagem pede ações; ele não decide quem pode nem pula uma confirmação.
+
+| Arquivo | Função |
+|---|---|
+| `agent/fast.py` | comandos comuns, sem LLM |
+| `agent/llm.py` | LLM, ferramentas e fala frase a frase |
+| `agent/cerebro.py` | Ollama, Claude Code, Codex, Grok Build ou Antigravity |
+| `programa/` | `Helena.exe`, em C#: instala, configura, abre, remove e desenha a ilha |
+| `agent/configurar.py` | confere e grava o que a janela de configuração pede |
+| `agent/preparar.py` | baixa os modelos, conferindo cada um |
+| `agent/escuta.py` | Whisper: fala em texto |
+| `agent/ollama.py` | liga o Ollama e o fecha junto com ela |
+| `agent/ha.py` | MCP do Home Assistant e travas |
+| `agent/pc.py` | apps, janelas, volume, teclado, cliques |
+| `agent/rooms.py` | outros cômodos pela rede; o programa do aparelho fica em `satelite/` |
+| `agent/people.py` | reconhecimento de quem fala |
+| `agent/access.py` | apresentação e permissões |
+| `agent/agenda.py` | entende "toda sexta às seis me lembra..." sem o LLM |
+| `agent/calling.py` | chama a pessoa na hora do lembrete e espera a resposta |
+| `agent/extras.py` | pesquisa, lembretes, avisos, memória e rotinas |
+| `agent/audio.py` | microfone, eco, Whisper e voz |
+| `agent/system.py` | ícone, início automático, jogos e recuperação de quedas |
+| `agent/deskdive.py` | visão da tela e clique visual pelo DeskDive (pergunte "está com acesso ao DeskDive?" para ela testar) |
+| `web/` | tela: `personagem.js` (3D), `corpo.js`, `acoes.js` (gestos), `vida.js` (clima e festas) |
+| `satelite/` | programa dos outros cômodos |
+
+## Os cérebros
+O Ollama usa a API local, com ferramentas nativas. Os agentes de linha de comando recebem a conversa pela entrada padrão e respondem em texto; uma ação vem como `FERRAMENTA {"name": ..., "arguments": ...}`. Eles rodam numa pasta vazia, sem as próprias ferramentas:
+
+| Cérebro | Como fica isolado |
+|---|---|
+| Claude Code | `--tools ""`, `--restricted`, `--safe-mode`, sem MCP e sem gravar a sessão |
+| Codex | `--sandbox read-only`, terminal e plugins desligados, `--ephemeral`, sem a configuração da pessoa |
+| Grok Build | só a ferramenta de anotações, sem internet, subagentes, memória ou MCP |
+| Antigravity | regras que negam comandos, arquivos, internet e MCP, só naquela execução |
+
+Para incluir outro, acrescente uma entrada em `AGENTS` e trate `command`, `stdin` e `text_of`.
