@@ -20,6 +20,16 @@ THANKS = re.compile(r"(?:(?:ah|ok|okay|ta|ta bom|ta bem|ta certo|esta bem|esta b
                     r"(?:(?:muito )?(?:obrigad[oa]|brigad[oa]|agradecid[oa])|valeu)(?: (?:mesmo|viu|demais|por enquanto|por tudo|pela ajuda|ta|tchau|valeu|muito obrigad[oa]))*")
 
 
+# O Whisper aprendeu com legendas da internet e, em ruído, às vezes "ouve" isto. Já abriu um site sozinho.
+SUBTITLES = re.compile(r"\bacesse o (?:nosso )?(?:site|canal)\b|\blegendas? (?:pela|por|da|e)\b.*\b(?:comunidade|amara|legenda\w*|transcri\w+)\b|\binscrev\w+(?: se)? (?:no|em nosso) canal\b|"
+                       r"\bobrigad[oa] por assistir\b|\bamara org\b|\b(?:ative|ativem) o sininho\b|\bdeix\w+ (?:o )?seu like\b")
+
+
+def phantom(n, voice):
+    """Frase que ninguém disse: típica de legenda, ou com palavras demais para a voz que houve. voice: (assinatura, segundos) ou None se < 0,35 s."""
+    return bool(SUBTITLES.search(n)) or len(n.split()) >= 4 and (not voice or len(n.split()) / voice[1] > 9)
+
+
 def like(n, options):
     """Aceita pequenos erros de transcrição em palavras soltas ("seminar" por "terminar")."""
     return n in options or len(n) >= 6 and any(len(o) >= 6 and fuzz.ratio(n, o) >= 80 for o in options)
@@ -459,6 +469,9 @@ class Agent(Calling, Identity):
                     if not named and n not in STOP and (over and not barged or over and self.speaker.said(rest)):
                         debug("descartado por eco:", text)
                         continue               # é a própria voz saindo na caixa de som
+                    if phantom(n, voice.result() if voice else self.people.embed(pcm)):
+                        log("[ruído que parecia uma frase; ignorei]")
+                        continue
                     if barged and over and not named and n in GHOSTS:
                         debug("descartado, palavra fantasma:", text)
                         continue               # o Whisper inventa isto a partir de restos de som
@@ -565,7 +578,7 @@ class Agent(Calling, Identity):
             self.mic_name, self.sound, checked = name, time.time(), time.time()
             if first is not None:
                 log("Microfone de volta." if not first else f"Pronto. Diga '{A['nomes'][0]}' para começar e 'terminar' para encerrar a sessão. Ctrl+C fecha.")
-            before, rec, still = deque(maxlen=4), None, 0
+            before, rec, still, run = deque(maxlen=4), None, 0, 0
             while True:
                 try:
                     item = mic.get(timeout=5)
@@ -583,8 +596,9 @@ class Agent(Calling, Identity):
                         raise Reopen           # só zeros: headset que desligou e voltou deixa a conexão antiga surda
                 speaking[0] = rec is not None
                 frame, voice = ears.speech(item)
-                if voice and self.active and item[2]:
-                    self.speaker.duck()        # fala mais baixo enquanto confirma: ajuda a ouvir a pessoa
+                run = run + 1 if voice else 0
+                if run >= 2 and self.active and item[2]:
+                    self.speaker.duck()        # um pouco mais baixo enquanto confirma. Um estalo ou uma sílaba solta não mexe no volume
                 if rec is None:
                     if voice:
                         rec, voiced, quiet, over, barged = [*before, frame], 1, 0, self.speaker.talking(), False

@@ -548,7 +548,7 @@ class Speaker:
                         return
                     b = pcm[i:i + step]
                     x = np.frombuffer(b, np.int16).astype(np.float32)
-                    goal = 0.2 if time.time() < self.duck_until else 1.0
+                    goal = 0.5 if time.time() < self.duck_until else 1.0
                     if goal != 1 or vol != 1:
                         x = x * np.linspace(vol, goal, len(x))
                         b, vol = x.astype(np.int16).tobytes(), goal

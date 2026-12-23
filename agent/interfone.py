@@ -138,6 +138,9 @@ class Intercom:
         if msg:                                # com os acentos de quem falou
             msg = " ".join(text.split()[-len(msg.split()):])
             msg = msg if g["how"].endswith("que") else f"é para {msg}"
+        # "Chama a lista na sala": nome mal ouvido. O Whisper põe maiúscula em nomes; sem ela, chama sem dizer quem.
+        if not known and who and not any(norm(w) == who and w.strip("\"'(")[:1].isupper() for w in text.split()):
+            who = ""
         if blank:
             self.draft = {"who": known or who.capitalize(), "place": place, "until": time.time() + 40}
             say("Qual é o recado?")

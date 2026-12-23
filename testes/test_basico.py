@@ -351,6 +351,8 @@ class Sensores(unittest.TestCase):
         ask = lambda s: (r := f._openings(norm(s))) and r()
         self.assertEqual(ask("Quais portas estão abertas?"), "A porta do escritório está aberta. O resto está fechado.")
         self.assertEqual(ask("Você não tem acesso à porta do escritório?"), "A porta do escritório está aberta.")
+        f.areas["casa"] = "Casa"
+        self.assertEqual(ask("Me fala quais portas da casa estão abertas agora"), "A porta do escritório está aberta. O resto está fechado.")
         self.assertEqual(ask("Tem alguma janela aberta?"), "Está tudo fechado.")
         self.assertEqual(ask("A janela do banheiro está aberta?"), "Não tenho sensor de porta nem de janela no Banheiro.")
         for s in ("Fecha a porta da sala", "Me avisa quando a porta da sala for aberta", "A persiana está aberta?"):
@@ -371,6 +373,13 @@ class Sensores(unittest.TestCase):
             self.assertTrue(principal.THANKS.fullmatch(norm(s)), s)
         for s in ("Obrigado, agora apaga a luz.", "Fala obrigado para a Júlia", "Não", "Tá bom", "Isso"):
             self.assertFalse(principal.THANKS.fullmatch(norm(s)), s)
+
+    def test_frase_que_ninguem_disse(self):
+        P = lambda s, sec: principal.phantom(norm(s), (None, sec) if sec else None)
+        for s, sec in (("Acesse o nosso site www.exemplo.info", 0), ("Legendas pela comunidade Amara.org", 2), ("Obrigado por assistir!", 1), ("Me fala quais portas estão abertas", 0.4)):
+            self.assertTrue(P(s, sec), s)
+        for s, sec in (("Helena", 0), ("Obrigado.", 0), ("Quais portas estão abertas?", 1.0), ("Acessa o site do banco", 1.2), ("Apaga a luz da sala", 0.8)):
+            self.assertFalse(P(s, sec), s)
 
     def test_daqui_a_pouco(self):
         now = pesquisa.datetime(2026, 5, 20, 20, 0)
@@ -568,6 +577,11 @@ class Interfone(unittest.TestCase):
         bed.room = "Escritorio"                # outro aparelho no mesmo cômodo: quem pede já está ouvindo
         office.page("Júlia")
         self.assertEqual(self.said(bed), [])
+
+    def test_nome_mal_ouvido(self):
+        office, room, _ = self.house()
+        self.assertTrue(office.intercom("Chama a lista na sala.", office.speaker.say))
+        self.assertEqual((self.said(room), self.said(office)), (["Pedro está te chamando no Escritorio."], ["Chamei na Sala."]))
 
     def test_sem_resposta(self):
         office, room, _ = self.house()

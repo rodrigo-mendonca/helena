@@ -102,8 +102,8 @@ class Fast:
                 return "Não achei sensores de portas ou janelas na casa."
             generic = {"porta", "janela", "portao", "sensor", "a", "o", "da", "do", "de"}
             asked = set(t.split())
-            here = [(n, d) for n, d in L if (set(norm(n).split()) - generic) & asked or d["area"] and norm(d["area"]) in t]
-            if not here and (room := next((a for k, a in self.areas.items() if re.search(rf"\b{re.escape(k)}\b", t)), None)):
+            here = [(n, d) for n, d in L if (set(norm(n).split()) - generic) & asked or d["area"] and norm(d["area"]) != "casa" and norm(d["area"]) in t]
+            if not here and (room := next((a for k, a in self.areas.items() if k != "casa" and re.search(rf"\b{re.escape(k)}\b", t)), None)):
                 return f"Não tenho sensor de porta nem de janela {at(room)}."
             L = here or L
             the = lambda n: ("o " if norm(n).startswith("portao") else "a ") + n
