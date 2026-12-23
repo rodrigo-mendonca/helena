@@ -1,6 +1,7 @@
 """Lembretes e rotinas agendadas: na hora, ela chama a pessoa pelo nome, espera a resposta e só então conta o assunto."""
 import re, time
 from .common import log, norm
+from .interfone import WAIT as REPLY, Intercom
 
 WAIT, AGAIN = 20, (60, 300)      # segundos esperando a resposta; quando chama de novo (3 tentativas ao todo)
 QUIET = 45                       # a sessão que ela mesma abriu se fecha depois deste silêncio
@@ -22,11 +23,12 @@ def about(text):
     return ("de " if VERB.search(first) and first not in NOUNS else "sobre ") + t
 
 
-class Calling:
+class Calling(Intercom):
     def init_calling(self):
         self.calling = None      # {"who", "until"}: esperando a pessoa responder
         self.guest = None        # a sessão foi aberta por ela, e não pela pessoa
         self.last_voice = 0.0
+        self.relay = None        # recado de outro aparelho, esperando a resposta daqui
 
     def due(self, who):
         return [x for x in self.extras.d["chamando"] if x["who"] == who and x["ringing"]]
@@ -41,6 +43,8 @@ class Calling:
         if self.speaker.now or self.busy or self.recording[0]:
             if c:
                 c["until"] = now + WAIT        # o prazo só corre em silêncio
+            if self.relay:
+                self.relay["until"] = now + REPLY
             return False
         if c:
             if now > c["until"]:
@@ -48,6 +52,7 @@ class Calling:
                 log(f"  [{c['who']} não respondeu]")
                 self.leave()
             return False
+        self.relay_late(now)
         if self.guest and self.active and now - max(self.last_voice, self.guest) > QUIET:
             self.leave()
         return True

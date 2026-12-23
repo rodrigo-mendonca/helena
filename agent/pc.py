@@ -1,10 +1,11 @@
 """Controle nativo do Windows. De propósito, não existe ferramenta de shell."""
-import base64, ctypes, io, json, math, re, subprocess, time, urllib.parse, webbrowser
+import base64, ctypes, io, json, math, re, subprocess, threading, time, urllib.parse, webbrowser
 from ctypes import wintypes
 from pathlib import Path
 from rapidfuzz import fuzz, process
 from .common import NeedConfirm, norm
 from .deskdive import DeskDive
+from .fila import Own
 
 u32 = ctypes.windll.user32
 k32 = ctypes.windll.kernel32
@@ -55,6 +56,7 @@ TOOLS = [
        action={"type": "string", "enum": ["shutdown", "restart", "sleep"]}),
 ]
 READ = {"pc_list_windows", "pc_look", "pc_deskdive"}
+QUICK = {"pc_volume", "pc_media", "pc_list_windows"}     # não dependem da janela que está na frente
 
 
 def windows():
@@ -101,8 +103,10 @@ def tap(*codes):
 
 
 class PC:
+    said, trace, held = Own(str), Own(list), Own(bool)     # do pedido em andamento
+
     def __init__(self, vision, dry=False):
-        self.dry, self.vision, self.said, self.trace = dry, vision, "", []
+        self.dry, self.vision, self.lock = dry, vision, threading.Lock()
         raw = subprocess.run(["powershell", "-NoProfile", "-Command",
                               "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"],
                              capture_output=True, encoding="utf-8", timeout=30,
@@ -136,12 +140,26 @@ class PC:
             what = self.risky(name, args)
             if what:
                 raise NeedConfirm(what, lambda: self.call(name, args, True))
+        if name not in QUICK:
+            self.hold()
         if self.dry and name not in READ:
             r = True, "ok"
         else:
             r = True, getattr(self, name)(**args) or "ok"
         self.trace.append((name, args, r[1]))
         return r
+
+    def hold(self):
+        """Mouse, teclado e janelas são um só: até o pedido acabar, outra conversa não mexe. Senão, um texto cairia na janela errada."""
+        if not self.held:
+            if not self.lock.acquire(timeout=20):
+                raise RuntimeError("O computador está ocupado com o pedido de outra pessoa.")
+            self.held = True
+
+    def free(self):
+        if self.held:
+            self.held = False
+            self.lock.release()
 
     def risky(self, name, a):
         said = norm(self.said)

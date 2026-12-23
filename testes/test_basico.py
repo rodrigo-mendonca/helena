@@ -1,12 +1,13 @@
 """Testes que não precisam de placa de vídeo, microfone nem Home Assistant: python -m unittest discover testes"""
-import sys, unittest
+import sys, threading, time, unittest
 from pathlib import Path
 from datetime import datetime
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent import cerebro, compromissos, configurar, extras
+from agent import cerebro, compromissos, configurar, extras, interfone
 from agent.common import merge, norm
+from agent.fila import Line, Own
 from agent.people import parse_name
 
 NAMES = {"HassTurnOff", "pc_open_app"}
@@ -279,6 +280,116 @@ class Texto(unittest.TestCase):
     def test_nomes(self):
         for said, name in (("Oi, eu sou a Ana.", "Ana"), ("Meu nome é João", "João"), ("Aí!", None), ("Que horas são?", None), ("Sim", None)):
             self.assertEqual(parse_name(said), name, said)
+
+
+class Fila(unittest.TestCase):
+    def test_uma_por_vez_na_ordem(self):
+        line, order, using, most = Line(), [], [0], [0]
+
+        def go(i):
+            with line.turn():
+                using[0] += 1
+                most[0] = max(most[0], using[0])
+                time.sleep(.02)
+                order.append(i)
+                using[0] -= 1
+        T = []
+        for i in range(5):
+            T.append(threading.Thread(target=go, args=(i,)))
+            T[-1].start()
+            time.sleep(.004)
+        [t.join() for t in T]
+        self.assertEqual((order, most[0]), ([0, 1, 2, 3, 4], 1))
+
+    def test_desiste_e_avisa_que_demora(self):
+        line, told = Line(), []
+        with line.turn():
+            end = time.time() + .2
+            with line.turn(lambda: time.time() > end, late=lambda: told.append(1), after=.05) as mine:
+                self.assertFalse(mine)
+        self.assertEqual(told, [1])
+        with line.turn() as mine:              # quem desistiu não prende a fila
+            self.assertTrue(mine)
+
+    def test_urgente_passa_na_frente(self):
+        line, order = Line(), []
+
+        def go(name, rank):
+            with line.turn(rank=lambda: rank):
+                order.append(name)
+        with line.turn():
+            T = [threading.Thread(target=go, args=a) for a in (("adiantada", 1), ("agora", 0))]
+            for t in T:
+                t.start()
+                time.sleep(.02)
+        [t.join() for t in T]
+        self.assertEqual(order, ["agora", "adiantada"])
+
+    def test_cada_conversa_com_o_seu(self):
+        class X:
+            who, trace = Own(), Own(list)
+        x, seen = X(), []
+        x.who = "Ana"
+        x.trace.append(1)
+        t = threading.Thread(target=lambda: seen.append((x.who, x.trace)))
+        t.start()
+        t.join()
+        self.assertEqual((seen, x.who, x.trace), ([(None, [])], "Ana", [1]))
+
+
+class Interfone(unittest.TestCase):
+    def house(self):
+        class A(interfone.Intercom):
+            def __init__(self, room):
+                self.room, self.person, self.active, self.muted, self.guest, self.relay, self.ui = room, None, False, False, None, None, None
+                self.speaker, self.llm, self.people = mock.Mock(), mock.Mock(), mock.Mock(all={"Júlia": {}, "Pedro": {}})
+
+            def leave(self):
+                self.guest, self.active = None, False
+
+            def others(self):
+                return [a for a in everyone if a is not self]
+        everyone = [A("Escritorio"), A("Sala"), A("Quarto")]
+        everyone[0].main = everyone[1].main = everyone[2].main = None
+        everyone[0].person = "Pedro"
+        return everyone
+    said = staticmethod(lambda a: [c.args[0] for c in a.speaker.say.call_args_list])
+
+    def test_chama_e_traz_a_resposta(self):
+        office, room, bed = self.house()
+        self.assertTrue(office.intercom("Chama a Júlia na sala.", office.speaker.say))
+        self.assertEqual(self.said(room), ["Júlia, Pedro está te chamando no Escritorio."])
+        self.assertEqual((self.said(office), self.said(bed), room.active, bed.active), (["Chamei Júlia na Sala."], [], True, False))
+        room.replied("Já vou.", room.speaker.say)
+        self.assertEqual(self.said(office)[-1], "Júlia respondeu na Sala: Já vou.")
+        self.assertIsNone(room.relay)
+
+    def test_recado_na_casa_toda(self):
+        office, room, bed = self.house()
+        self.assertTrue(office.intercom("Fala para a Júlia que o jantar está pronto", office.speaker.say))
+        self.assertEqual(self.said(room), ["Júlia, recado de Pedro: o jantar está pronto."])
+        self.assertEqual(self.said(room), self.said(bed))
+        room.replied("Tá bom", room.speaker.say)
+        self.assertIsNone(bed.relay)           # respondeu em um: os outros param de esperar
+
+    def test_sem_resposta(self):
+        office, room, _ = self.house()
+        office.page("Júlia", "sala")
+        room.relay_late(time.time() + 60)
+        self.assertEqual((self.said(office), room.active), (["Júlia não respondeu."], False))
+
+    def test_o_que_nao_e_chamado(self):
+        office, room, _ = self.house()
+        for s in ("Chama um táxi", "Chama o elevador", "Me avisa que horas são", "Fala que horas são", "Fala para mim que dia é hoje", "Como se chama o filme",
+                  "Chama a Júlia na garagem", "Avisa que o jantar está pronto"):
+            self.assertFalse(office.intercom(s, office.speaker.say), s)
+        self.assertEqual(self.said(room), [])
+
+    def test_conversa_em_andamento_so_recebe(self):
+        office, room, _ = self.house()
+        room.active = True
+        office.page("Júlia", "sala", "vem jantar")
+        self.assertIsNone(room.relay)
 
 
 class Servidor(unittest.TestCase):

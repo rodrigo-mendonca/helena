@@ -67,7 +67,7 @@ class Echo:
             self.until = time.time() + 0.35
 
     def likeness(self, mic):
-        m, r = np.diff(mic.astype(np.float32)), np.diff(self.ref)
+        m, r = np.diff(mic.astype(np.float64)), np.diff(self.ref.astype(np.float64))     # em float32 a soma acumulada perde precisão
         n = len(m) + len(r)
         c = np.fft.irfft(np.fft.rfft(r, n) * np.conj(np.fft.rfft(m, n)), n)[:len(r) - len(m)]
         e = np.concatenate([[0], np.cumsum(r * r)])

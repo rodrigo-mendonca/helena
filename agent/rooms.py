@@ -7,7 +7,7 @@ Mensagens: 1 letra + tamanho (uint32) + dados. Do aparelho: A (som). Para o apar
 Computador convidado: cada pedido da página dele chega em uma conexão própria, que se apresenta com "tela" e depois fala HTTP."""
 import base64, copy, hashlib, hmac, ipaddress, json, os, queue, re, secrets, select, socket, ssl, struct, subprocess, threading, time
 import numpy as np
-from .audio import FRAME, RATE, Speaker
+from .audio import FRAME, RATE, Echo, HighPass, Speaker
 from .common import CFG, NOME, ROOT, log, norm, save_json
 
 C = CFG.get("rede", {})
@@ -180,7 +180,7 @@ class RoomSpeaker(Speaker):
     def __init__(self, room, main):
         self.room, self.base = room, main
         super().__init__(mute=True, engine=main.engine)
-        self.mute, self.engine_lock, self.tail = False, main.engine_lock, 0.7
+        self.mute, self.line, self.tail = False, main.line, 0.7
 
     engine = property(lambda s: s.base.engine, lambda s, v: setattr(s.base, "engine", v))   # modo jogo troca a voz de todos
 
@@ -196,7 +196,7 @@ def make_room(main, name):
     class Room(type(main)):
         def __init__(self):
             self.main, self.room, self.rooms, self.link = main, name, {}, None
-            for k in ("ha", "pc", "people", "extras", "turn_lock"):
+            for k in ("ha", "pc", "people", "extras"):
                 setattr(self, k, getattr(main, k))
             self.fast, self.llm = copy.copy(main.fast), copy.copy(main.llm)
             self.fast.area = next((v for k, v in main.fast.areas.items() if k == norm(name)), main.fast.area)
@@ -221,6 +221,8 @@ def make_room(main, name):
             return super().handle(*a, **k)
 
         def attach(self, link):
+            self.cuts = HighPass(), HighPass()
+            self.echo = Echo()
             old, self.link = self.link, link
             if old:
                 old.close()
@@ -230,17 +232,22 @@ def make_room(main, name):
                 self.link = None
                 self.speaker.stop()
                 self.speaker.set_hold(False)
-                self.active, self.pending, self.calling, self.guest = False, None, None, None
+                self.active = False
+                self.pending = self.calling = self.guest = self.relay = None
                 self.reset_identity()
 
-        def sound_in(self, data):
+        def sound_in(self, data, kind=b"A"):
+            """A: som e, se o aparelho já tirou o eco, o som limpo. R: som e o que tocou no mesmo instante; o eco sai aqui."""
             talk, like = struct.unpack_from("<Bf", data)
             x = np.frombuffer(data, np.int16, offset=5) if (len(data) - 5) % 2 == 0 else np.zeros(0, np.int16)
-            if self.muted:
+            if self.muted or len(x) not in (FRAME, 2 * FRAME):
                 return
-            if self.ui and len(x):
+            if kind == b"R":
+                x = np.concatenate([x[:FRAME], self.echo.pair(x[:FRAME], x[FRAME:])])
+            x = np.concatenate([cut(x[i * FRAME:(i + 1) * FRAME]) for i, cut in enumerate(self.cuts[:len(x) // FRAME])])
+            if self.ui:
                 self.ui.mic = min(1.0, float(np.sqrt(np.mean((x[FRAME:] if talk and len(x) > FRAME else x[:FRAME]).astype(np.float32) ** 2))) / 3000)
-            if len(x) in (FRAME, 2 * FRAME) and self.mic_in.qsize() < 100:
+            if self.mic_in.qsize() < 100:
                 self.mic_in.put((x[:FRAME], x[FRAME:] if len(x) > FRAME else None, bool(talk), like))
     return Room()
 
@@ -293,12 +300,12 @@ class Server:
                     return
                 link = Link(Wire(s, 10))
                 room.attach(link)
-            link.put(b"P")
+            link.put(b"P", b"R")               # R: sabe tirar o eco daqui, se o aparelho mandar o que tocou
             log(f"[{name} conectado: {ip}; pedidos sem cômodo valem para {room.fast.area}]")
             while link.alive:
                 kind, data = link.read()
-                if kind == b"A" and len(data) > 5 and room.link is link:
-                    room.sound_in(data)
+                if kind in (b"A", b"R") and len(data) > 5 and room.link is link:
+                    room.sound_in(data, kind)
         except (OSError, ValueError, struct.error, AttributeError) as e:   # ValueError: fechou enquanto lia
             if room:
                 log(f"[{room.room} desconectado: {str(e)[:80] or type(e).__name__}]")

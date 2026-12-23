@@ -4,6 +4,7 @@ import numpy as np
 import sounddevice as sd
 from rapidfuzz import fuzz
 from .common import CFG, ROOT, norm
+from .fila import Line
 from .escuta import transcribe, warm_stt
 
 RATE, FRAME = 16000, 1280  # 80 ms
@@ -117,6 +118,10 @@ class Echo:
             far = self.far[at].copy()
             self.far[at] = 0
             self.r += len(mic)
+        return self.pair(mic, far)
+
+    def pair(self, mic, far):
+        """Tira do microfone o que tocou no mesmo instante."""
         out = []
         for i in range(0, len(mic), 160):
             f = lambda x: self.rtc.AudioFrame(bytearray(x[i:i + 160].astype(np.int16).tobytes()), RATE, 1, 160)
@@ -125,6 +130,22 @@ class Echo:
             self.apm.process_stream(m)
             out.append(np.frombuffer(bytes(m.data), np.int16))
         return np.concatenate(out)
+
+
+class HighPass:
+    """Tira o zumbido abaixo de ~100 Hz: em algumas caixas USB ele é mais forte que a voz e engana o detector."""
+
+    def __init__(self, cut=120, taps=401):
+        n = np.arange(taps) - taps // 2
+        low = np.sinc(2 * cut / RATE * n) * np.hamming(taps)
+        self.h = -low / low.sum()
+        self.h[taps // 2] += 1
+        self.old = np.zeros(taps - 1)
+
+    def __call__(self, x):
+        y = np.concatenate([self.old, x])
+        self.old = y[-len(self.old):]
+        return np.clip(np.convolve(y, self.h, "valid"), -32768, 32767).astype(np.int16)
 
 
 class PiperVoice22k:
@@ -143,7 +164,6 @@ class QwenVoice:
     REF = ("Oi! Tudo bem? Eu já deixei a luz da sala acesa e coloquei o ar em vinte e dois graus. "
            "Se precisar de mais alguma coisa, é só me chamar.")   # o que é dito em voices/X.wav, quando não há um X.txt
     rate, module, whole = 24000, "qwen_voice", False   # whole: só entrega a frase pronta
-    early = (0, "")                            # frase já encomendada: (número, texto)
 
     def model(self, V):
         return [V["qwen"]], []
@@ -187,13 +207,9 @@ class QwenVoice:
         self.p.stdin.flush()
 
     def stream(self, text):
-        (me, ready), self.early, done = self.early, (0, ""), False
-        if ready != text:
-            self.n += 1
-            if me:
-                self._send({"stop": me})
-            me = self.n
-            self._send({"id": me, "text": text})
+        self.n, done = self.n + 1, False
+        me = self.n
+        self._send({"id": me, "text": text})
         try:
             while True:
                 i, n, pcm = self._next(15)
@@ -208,13 +224,6 @@ class QwenVoice:
         finally:
             if not done and self.p.poll() is None:
                 self._send({"stop": me})
-
-    def prepare(self, text):
-        """Encomenda a próxima frase enquanto a atual toca, para não haver pausa entre elas."""
-        if self.whole and not self.early[0]:
-            self.n += 1
-            self.early = (self.n, text)
-            self._send({"id": self.n, "text": text})
 
     def close(self):
         self.p.kill()
@@ -240,13 +249,57 @@ def make_voice():
     return PiperVoice22k()
 
 
+class VoiceDown(Exception):
+    """O motor de voz falhou: (motor, erro)."""
+
+
+class Take:
+    """Uma frase sendo gerada. A placa gera uma por vez para a casa toda; tocar não ocupa a fila."""
+
+    def __init__(self, speaker, text, now):
+        self.text, self.now, self.dead, self.rate, self.q = text, now, False, 0, queue.Queue()     # now: alguém espera por ela agora
+        threading.Thread(target=self._make, args=(speaker,), daemon=True).start()
+
+    def _make(self, speaker):
+        with speaker.line.turn(lambda: self.dead, lambda: 0 if self.now else 1) as mine:
+            if mine:
+                engine = speaker.engine
+                self.rate = engine.rate
+                try:
+                    parts = engine.stream(self.text)
+                    for pcm in parts:
+                        if self.dead:
+                            break
+                        self.q.put(pcm)
+                    parts.close()
+                except Exception as e:
+                    self.q.put(VoiceDown(engine, e))
+        self.q.put(None)
+
+    def __iter__(self):
+        """Os pedaços de som, na ordem. Um vazio quer dizer "ainda não": dá para desistir no meio da espera."""
+        self.now = True
+        while True:
+            try:
+                x = self.q.get(timeout=0.05)
+            except queue.Empty:
+                yield b""
+                continue
+            if isinstance(x, Exception):
+                raise x
+            if x is None:
+                return
+            yield x
+
+
 class Speaker:
     """Fala frase a frase. cut() cala na hora; resume() retoma se foi alarme falso;
     hold segura o início de novas frases enquanto a pessoa fala."""
 
     def __init__(self, mute=False, engine=None):
         self.engine = engine or make_voice()
-        self.engine_lock, self.tail = threading.Lock(), 0.35
+        self.line, self.tail = Line(), 0.35    # line: a fila da voz, a mesma para todos os aparelhos
+        self.early = None                      # a próxima frase, já sendo gerada enquanto a atual toca
         self.mute, self.echo = mute, None      # echo: preenchido pelo laço de voz
         self.duck_until = 0.0                  # fala baixinho enquanto confere se alguém começou a falar
         self.fell, self.falls = 0.0, 0         # quedas da voz natural
@@ -266,10 +319,11 @@ class Speaker:
         """Modo jogo: troca para a voz leve e devolve a memória da GPU."""
         self.stop()
         self.wait()
-        if hasattr(self.engine, "close"):
-            self.engine.close()
-        self.engine = PiperVoice22k() if on else make_voice()
-        self.fell = 0.0
+        with self.line.turn():                 # espera a frase que outro aparelho estiver gerando
+            if hasattr(self.engine, "close"):
+                self.engine.close()
+            self.engine = PiperVoice22k() if on else make_voice()
+            self.fell = 0.0
 
     def revive(self):
         """Depois de uma queda, tenta trazer a voz natural de volta (chamado por uma tarefa de fundo)."""
@@ -277,8 +331,18 @@ class Speaker:
             self.fell = 0.0
             new = make_voice()
             if isinstance(new, QwenVoice):
-                self.engine = new
+                with self.line.turn():
+                    self.engine = new
                 print("[voz natural de volta]", flush=True)
+
+    def fall_back(self, engine):
+        """Nunca fica muda: passa a casa toda para a voz reserva."""
+        main = getattr(self, "base", self)
+        with self.line.turn():
+            if self.engine is engine:          # outro aparelho pode já ter trocado
+                engine.close()
+                self.engine = PiperVoice22k()
+                main.fell, main.falls = time.time(), main.falls + 1
 
     def say(self, text):
         with self.cv:
@@ -320,7 +384,7 @@ class Speaker:
 
     def likeness(self, mic):
         """0 a 1: quanto o microfone se parece com o que acabou de tocar."""
-        m, r = np.diff(mic.astype(np.float32)), np.diff(self.ref)
+        m, r = np.diff(mic.astype(np.float64)), np.diff(self.ref.astype(np.float64))     # em float32 a soma acumulada perde precisão
         n = len(m) + len(r)
         c = np.fft.irfft(np.fft.rfft(r, n) * np.conj(np.fft.rfft(m, n)), n)[:len(r) - len(m)]
         e = np.concatenate([[0], np.cumsum(r * r)])
@@ -341,12 +405,13 @@ class Speaker:
                     self._play(self.now, gen)
             except Exception as e:
                 print("Falha ao falar:", repr(e), flush=True)
-                if isinstance(self.engine, QwenVoice):   # nunca fica muda: passa para a reserva
-                    self.engine.close()
-                    self.engine = PiperVoice22k()
-                    self.fell, self.falls = time.time(), self.falls + 1
-                    if gen == self.gen:
-                        self._play(self.now, gen)
+                if isinstance(e, VoiceDown) and isinstance(e.args[0], QwenVoice):
+                    try:
+                        self.fall_back(e.args[0])
+                        if gen == self.gen:
+                            self._play(self.now, gen)
+                    except Exception as e:
+                        print("Falha na voz reserva:", repr(e), flush=True)
             with self.cv:
                 self.now = None
                 self.cv.notify_all()
@@ -356,18 +421,23 @@ class Speaker:
         out.start()
         return out
 
-    def _play(self, text, gen):
-        with self.engine_lock:                 # uma voz só para a casa toda: uma frase por vez
-            self._speak(text, gen)
+    def peek(self):
+        with self.cv:
+            return self.todo[0] if self.todo else None
 
-    def _speak(self, text, gen):
+    def _play(self, text, gen):
         self.recent.append(text)
+        take, self.early = self.early, None
+        if take and take.text != text:
+            take.dead, take = True, None
+        take = take or Take(self, text, True)
         out, vol, told = None, 1.0, False
         try:
-            engine = self.engine
-            for pcm in engine.stream(text):
+            for pcm in take:
                 if gen != self.gen:
                     return
+                if not pcm:
+                    continue
                 if not told:
                     told = True
                     if self.on_sentence:
@@ -378,11 +448,11 @@ class Speaker:
                 if self.mute:
                     continue
                 if out is None:
-                    out = self.open_out(engine.rate)
-                if self.todo and hasattr(engine, "prepare"):
-                    engine.prepare(self.todo[0])
-                step = engine.rate // 50 * 2     # 20 ms: o corte é quase imediato
+                    out = self.open_out(take.rate)
+                step = take.rate // 50 * 2     # 20 ms: o corte é quase imediato
                 for i in range(0, len(pcm), step):
+                    if not self.early and getattr(self.engine, "whole", False) and (after := self.peek()):
+                        self.early = Take(self, after, False)
                     if gen != self.gen:
                         out.abort()
                         if self.on_cut:
@@ -397,7 +467,7 @@ class Speaker:
                         x = x * np.linspace(vol, goal, len(x))
                         b, vol = x.astype(np.int16).tobytes(), goal
                     self.level = min(1.0, float(np.sqrt(np.mean(x * x))) / 6000)
-                    k = max(1, round(len(x) * RATE / engine.rate))
+                    k = max(1, round(len(x) * RATE / take.rate))
                     y = np.interp(np.linspace(0, len(x) - 1, k), np.arange(len(x)), x)
                     self.ref = np.concatenate([self.ref[k:], y]).astype(np.float32)
                     self.until = time.time() + self.tail
@@ -405,5 +475,8 @@ class Speaker:
                         self.echo.played(y)
                     out.write(b)
         finally:
+            take.dead = True
+            if self.early and gen != self.gen:
+                self.early.dead, self.early = True, None
             if out is not None:
                 out.close() if gen != self.gen else (out.stop(), out.close())

@@ -41,6 +41,8 @@ def make():
         pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16)
         for i in range(0, len(pcm), 4800):      # pedaços de 0,2 s: dá para cortar no meio
             yield pcm[i:i + 4800].tobytes()
+        if torch.cuda.memory_reserved() > 3 << 30:   # frases de tamanhos diferentes vão acumulando sobras na placa
+            torch.cuda.empty_cache()
     return gen
 
 

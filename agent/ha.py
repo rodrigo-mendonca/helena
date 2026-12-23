@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 import httpx
 from rapidfuzz import fuzz
 from .common import CFG, NeedConfirm, env, norm, log
+from .fila import Own
 
 LIVE = "camera__ao_vivo"  # nosso: a transmissão da câmera na tela da assistente
 READ = {"llm__GetDateTime", "homeassistant__GetLiveContext", "todo__get_items"}
@@ -47,12 +48,13 @@ def slim(schema):
 
 
 class HA:
+    trace, said, talk, area = Own(list), Own(str), Own(str), Own(lambda: CFG["ha"]["area_padrao"])     # do pedido em andamento: últimas falas da pessoa e o cômodo dela
+
     def __init__(self, dry=False):
-        self.dry, self.trace, self.said = dry, [], ""
+        self.dry = dry
         self.vision = self.on_photo = self.on_live = None   # quem descreve e quem mostra as câmeras
         self.cams = {}                            # cômodo -> entidade da câmera
         self.known = []
-        self.talk, self.area = "", CFG["ha"]["area_padrao"]     # últimas falas da pessoa e o cômodo dela
         self.http = httpx.Client(timeout=10, headers={
             **({"Authorization": f"Bearer {env('HA_TOKEN')}"} if CFG["ha"]["url"] else {}),
             "Accept": "application/json, text/event-stream"})

@@ -8,13 +8,26 @@ public final class Som {
     private static final int N = 1 << 15;
     private final float[] ref = new float[RATE];              // último 1 s tocado
     private long until;
+    private final short[] far = new short[8 * RATE];          // o que tocou, indexado pelo relógio: o atraso caixa -> microfone fica constante
+    private long w, r;
 
     /** Guarda o que saiu na caixa, já a 16 kHz. */
     public synchronized void played(short[] x, long now) {
         int n = Math.min(x.length, ref.length);
         System.arraycopy(ref, n, ref, 0, ref.length - n);
         for (int i = 0; i < n; i++) ref[ref.length - n + i] = x[x.length - n + i];
+        w = Math.max(w, now * RATE / 1000);
+        for (short v : x) far[(int) (w++ % far.length)] = v;
         until = now + 450;                                    // a caixa do Android soa um pouco depois
+    }
+
+    /** O que tocou durante estes quadros do microfone, para o principal tirar o eco. */
+    public synchronized short[] behind(int n, long now) {
+        long start = now * RATE / 1000 - n;
+        if (Math.abs(start - r) > RATE / 20) r = start;       // contínuo; só realinha se desviar mais de 50 ms
+        short[] o = new short[n];
+        for (int i = 0; i < n; i++, r++) { int at = (int) (r % far.length); o[i] = far[at]; far[at] = 0; }
+        return o;
     }
 
     public synchronized boolean talking(long now) { return now < until; }
@@ -81,11 +94,11 @@ public final class Som {
         return x;
     }
 
-    /** A mensagem "A": está tocando?, semelhança, som. */
-    public static byte[] packet(boolean talk, float like, short[] mic) {
-        ByteBuffer b = ByteBuffer.allocate(5 + mic.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+    /** As mensagens "A" (está tocando?, semelhança, som) e "R" (com o que tocou no mesmo instante). */
+    public static byte[] packet(boolean talk, float like, short[]... parts) {
+        ByteBuffer b = ByteBuffer.allocate(5 + parts.length * parts[0].length * 2).order(ByteOrder.LITTLE_ENDIAN);
         b.put((byte) (talk ? 1 : 0)).putFloat(like);
-        for (short v : mic) b.putShort(v);
+        for (short[] x : parts) for (short v : x) b.putShort(v);
         return b.array();
     }
 }

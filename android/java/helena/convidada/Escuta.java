@@ -50,7 +50,8 @@ public final class Escuta extends Service {
 
     @Override public void onDestroy() {
         alive = false;
-        shut(live);
+        final SSLSocket s = live;
+        new Thread(() -> shut(s)).start();             // o Android proíbe usar a rede nesta thread, até para fechar
         if (page != null) { page.close(); page = null; }
         if (wake != null && wake.isHeld()) wake.release();
         if (wifi != null && wifi.isHeld()) wifi.release();
@@ -68,7 +69,8 @@ public final class Escuta extends Service {
                     Ligacao.Mensagem m = Ligacao.read(in);
                     if (mic == null) {                 // a primeira resposta confirma que o código foi aceito
                         state = "";
-                        mic = new Thread(() -> listen(s), "microfone");
+                        final boolean far = m.data.length > 0 && m.data[0] == 'R';     // o principal sabe tirar o eco
+                        mic = new Thread(() -> listen(s, far), "microfone");
                         mic.start();
                     }
                     if (m.kind == 'V' && m.data.length > 4) {
@@ -110,9 +112,10 @@ public final class Escuta extends Service {
         t.release();
     }
 
-    private void listen(SSLSocket s) {
+    /** far: manda o som sem tratamento e o que tocou junto. O cancelador do Android distorce a voz e, fora de ligações, deixa o eco passar. */
+    private void listen(SSLSocket s, boolean far) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
-        boolean cancel = AcousticEchoCanceler.isAvailable();
+        boolean cancel = !far && AcousticEchoCanceler.isAvailable();
         AudioRecord r = null;
         AcousticEchoCanceler echo = null;
         try {
@@ -125,8 +128,10 @@ public final class Escuta extends Service {
             while (alive && !s.isClosed()) {
                 int n = r.read(x, 0, x.length);
                 if (n != x.length) throw new IOException("parou de responder (" + n + ")");
-                boolean talk = sound.talking(SystemClock.elapsedRealtime());
-                try { Ligacao.send(s.getOutputStream(), 'A', Som.packet(talk, talk ? sound.likeness(x) : 0, x)); }
+                long now = SystemClock.elapsedRealtime();
+                boolean talk = sound.talking(now);
+                float like = talk ? sound.likeness(x) : 0;
+                try { Ligacao.send(s.getOutputStream(), far ? 'R' : 'A', far ? Som.packet(talk, like, x, sound.behind(x.length, now)) : Som.packet(talk, like, x)); }
                 catch (IOException e) { return; }        // a ligação caiu: quem reconecta é run()
             }
         } catch (IOException | RuntimeException e) { state = "Não consegui usar o microfone: " + e.getMessage(); shut(s); }

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from datetime import datetime, timedelta
 from .common import CFG, ROOT, norm, save_json
 from .compromissos import Agenda
+from .fila import Own
 from .pc import S, fn
 
 FILE = ROOT / "dados/agenda.json"
@@ -29,10 +30,11 @@ TOOLS = [
     fn("ag_memory", "Guarda ou apaga uma preferência ou fato sobre quem está falando, só quando a pessoa pedir. "
        "Escreva sem citar nomes, ex.: gosta do ar em 22 graus.",
        ["action", "text"], action=act("save", "forget"), text=S),
+    fn("ag_call", "Chama uma pessoa ou dá um recado pela assistente que está em outro cômodo da casa, e traz a resposta. "
+       "Ex.: 'chama a Ana na sala' -> person Ana, place sala. message: o recado, com as palavras da pessoa.", person=S, place=S, message=S),
     fn("ag_routine", "Cria ou apaga uma rotina: um nome que executa vários comandos. commands: frases completas.",
        ["action"], action=act("save", "delete", "list"), name=S, commands={"type": "array", "items": S}),
 ]
-READ = {"ag_search"}
 WEEK = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
 REPEAT = {"daily": ", todo dia", "weekdays": ", nos dias úteis", "weekly": ", toda semana"}
 NUM = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
@@ -56,11 +58,13 @@ def when(ts):
 
 
 class Extras(Agenda):
+    trace, said, person, room = Own(list), Own(str), Own(), Own()     # do pedido em andamento
+
     def __init__(self, ha, people, announce, dry=False):
         self.ha, self.people, self.announce, self.dry = ha, people, announce, dry
-        self.trace, self.said, self.person, self.room = [], "", None, None
         self.lock = threading.RLock()
         self.d = {"lembretes": [], "avisos": [], "rotinas": {}, "chamando": [], "compromissos": []}   # chamando: já venceu, falta a pessoa responder
+        self.page = None         # função que fala nos outros aparelhos
         self.summon = None       # função que chama a pessoa pelo nome
         if FILE.exists() and not dry:
             self.d.update(json.loads(FILE.read_text(encoding="utf-8")))
@@ -78,6 +82,9 @@ class Extras(Agenda):
         # O texto da internet não fica no histórico: não pode influenciar pedidos futuros.
         self.trace.append((name, args, "ok" if name == "ag_search" else out))
         return True, out
+
+    def ag_call(self, person="", place="", message=""):
+        return self.page(person, place, message)
 
     def ag_search(self, query):
         from ddgs import DDGS

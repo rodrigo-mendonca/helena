@@ -6,6 +6,7 @@ from .common import CFG, NeedConfirm, debug, log, norm
 from .llm import is_command
 from .access import Identity
 from .calling import Calling
+from .fila import Own
 
 YES = {"sim", "confirmo", "confirma", "confirmado"}
 NAMES = [norm(n) for n in CFG["ativacao"]["nomes"]]
@@ -41,6 +42,8 @@ class Reopen(Exception):
 
 
 class Agent(Calling, Identity):
+    serving = Own()          # na conversa principal: quem fez o pedido que esta thread está atendendo
+
     def __init__(self, dry=False, mute=False):
         from . import deskdive, extras as exmod, pc as pcmod
         from .audio import Speaker
@@ -65,12 +68,12 @@ class Agent(Calling, Identity):
         self.pc.vision = self.llm
         self.fast = Fast(self.ha, self.pc)
         self.speaker = Speaker(mute)
-        self.turn_lock = threading.RLock()     # um pedido por vez na casa toda: LLM, casa e PC são compartilhados
         self.main, self.room, self.rooms = self, None, {}   # rooms: aparelhos em outros cômodos (rooms.py)
         self.wake_lock = threading.Lock()
-        self.woke = (0.0, None)                # quem atendeu o último "Helena"
+        self.woke = (0.0, None, "")            # quem atendeu o último "Helena", e o que ouviu
         self.fresh()
         self.extras.summon = self.summon
+        self.extras.page = lambda *a: (self.serving or self).page(*a)
 
     def fresh(self):
         """O que é próprio de cada conversa: a deste PC ou a de um aparelho em outro cômodo."""
@@ -89,6 +92,7 @@ class Agent(Calling, Identity):
         self.msg = 0             # fala que está sendo atendida, para a tela
         self.recording = [False]  # há uma fala sendo gravada agora
         self.mode_lock = threading.Lock()
+        self.turn_lock = threading.RLock()     # um pedido por vez em cada conversa; entre elas, só o que é pesado tem fila (fila.py)
 
     # --- pessoas
     def context(self):
@@ -146,11 +150,10 @@ class Agent(Calling, Identity):
         try:
             if not self.ha.refresh():
                 return False
-            with self.turn_lock:
-                for a in {self, *self.rooms.values()}:
-                    if getattr(a, "llm", None):
-                        a.llm.reload(self.ha.known + self.mine)
-                    a.fast.areas = {norm(e["area"]): e["area"] for e in self.ha.entities if e["area"]}
+            for a in {self, *self.rooms.values()}:
+                if getattr(a, "llm", None):
+                    a.llm.reload(self.ha.known + self.mine)
+                a.fast.areas = {norm(e["area"]): e["area"] for e in self.ha.entities if e["area"]}
             log(f"[Home Assistant: acessos atualizados, {len(self.ha.known)} ferramentas, {len(self.ha.entities)} dispositivos]")
             return True
         except Exception as e:
@@ -194,6 +197,7 @@ class Agent(Calling, Identity):
                     return self._handle(text, t0, called, voice)
                 finally:
                     self.main.serving = None
+                    self.pc.free()
         finally:
             self.busy = False
 
@@ -229,6 +233,10 @@ class Agent(Calling, Identity):
         try:
             self.text = text
             if self.calling and self.answer(n, called, voice, say):
+                return said
+            if self.relay and not called and n:
+                self.replied(text, say)
+                self.leave()
                 return said
             if self.naming and not self.pending and self.introduce(text, voice, say):
                 todo, self.todo = self.todo, None
@@ -287,6 +295,8 @@ class Agent(Calling, Identity):
                 can = [w for k, w in (("script__alexa_comando", "tocar música nas Alexas"), ("script__falar_mensagem_personalizada", "falar pela Alexa"),
                                       ("script__camera_tirar_foto", "mostrar as câmeras"), ("vacuum__HassVacuumStart", "usar os aspiradores")) if k in s]
                 say(("Atualizei. " if new else "Conferi, e está em dia. ") + "Consigo " + ", ".join(can[:-1]) + (" e " if can[1:] else "") + (can[-1] if can else "controlar a casa") + ".")
+                return said
+            if self.intercom(text, say):
                 return said
             if self.about_people(text, say):
                 return said
@@ -357,7 +367,7 @@ class Agent(Calling, Identity):
         self.pending, self.active = None, False
         say(f"Até mais, {self.person}." if self.person else "Até mais.")
         self.reset_identity()
-        self.calling = self.guest = None
+        self.calling = self.guest = self.relay = None
         log(f"[sessão encerrada; diga {CFG['ativacao']['nomes'][0]} para voltar]")
 
     def voice_loop(self):
@@ -417,7 +427,8 @@ class Agent(Calling, Identity):
                     n = norm(rest)
                     if norm(text) and not self.active and not named and time.time() - self.missed > 30:
                         self.missed = time.time()
-                        log("[ouvi uma fala, mas não o meu nome]")   # sem o conteúdo
+                        where = f"{self.room}: " if self.room else ""
+                        log(f"[{where}ouvi uma fala, mas não o meu nome]")   # sem o conteúdo
                     if not norm(text) or (not self.active and not named):
                         continue               # fora da sessão, nada é registrado nem executado
                     if not named and n not in STOP and (over and not barged or over and self.speaker.said(rest)):
@@ -429,7 +440,7 @@ class Agent(Calling, Identity):
                     if voice and not named and not self.naming and self.stranger(voice.result(), n):
                         debug("descartado, outra voz:", text)
                         continue               # TV ou visita: nem interrompe a resposta
-                    if named and not self.active and not self.first():
+                    if named and not self.active and not self.first(rest):
                         continue               # outro aparelho por perto já atendeu
                     fresh = True
                     log(f"\n> {f'[{self.room}] ' if self.room else ''}{text}   [voz->texto {time.time() - t0:.2f}s]")
@@ -499,14 +510,14 @@ class Agent(Calling, Identity):
             time.sleep(5)
             self._reset_audio(sd)
 
-    def first(self):
-        """Dois aparelhos ouviram o mesmo "Helena"? Só o primeiro responde."""
+    def first(self, text=""):
+        """Dois aparelhos ouviram o mesmo "Helena"? Só o primeiro responde. Pedidos diferentes são de pessoas diferentes."""
         m = self.main
         with m.wake_lock:
-            t, who = m.woke
-            if time.time() - t < 2 and who is not self:
+            t, who, heard = m.woke
+            if time.time() - t < 2 and who is not self and not (norm(text) and norm(heard) and fuzz.partial_ratio(norm(text), norm(heard)) < 60):
                 return False
-            m.woke = (time.time(), self)
+            m.woke = (time.time(), self, text)
             return True
 
     def _reset_audio(self, sd):

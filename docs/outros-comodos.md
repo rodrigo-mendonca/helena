@@ -60,13 +60,15 @@ O aplicativo é o `Helena.apk`, para Android 8 ou mais novo. Testado em um celul
 - Com pouca memória, ela usa uma versão mais leve do desenho.
 - O 3D precisa do Android System WebView 94 ou mais novo. Com um mais antigo, só a conversa aparece.
 - O microfone fica ligado enquanto o aplicativo estiver aberto, com um aviso na barra do Android. O som vai só para o principal.
-- Para interromper a fala dela, o aparelho usa o cancelamento de eco do Android, se houver. Sem ele, fale mais alto que a caixa.
+- Para você poder interromper a fala dela, o eco é retirado no principal.
 
 Para compilar: `python ferramentas/compilar_android.py`. Precisa só do Java 17 ou mais novo.
 
 ## Como funciona
 - Dê ao aparelho o nome do cômodo no Home Assistant: assim "apaga a luz" vale para ele. Cada aparelho precisa de um nome diferente.
-- Cada um tem a própria conversa e a própria tela. Se dois ouvirem o mesmo "Helena", só o primeiro responde. Um pedido é atendido por vez.
+- Cada um tem a própria conversa e a própria tela. Se dois ouvirem o mesmo "Helena", só o primeiro responde.
+- Dá para conversar em vários aparelhos ao mesmo tempo. O modelo e a voz têm uma fila: cada um atende uma frase por vez e alterna entre as conversas, sem gastar mais memória da placa. Mouse, teclado e janelas do principal ficam com um pedido até ele acabar.
+- **Chamar em outro cômodo:** "chama a Ana na sala", "avisa na cozinha que o jantar está pronto", "fala para a Ana que eu já vou" (sem cômodo, em todos). O aparelho de lá fala, espera a resposta por 25 segundos e a traz de volta.
 - Lembretes e avisos da agenda chamam em todos; ao responder em um, os outros param. Timer toca onde foi pedido.
 - Pedidos de PC ("abre o Chrome") agem **no principal**, não no aparelho.
 - Permissão e confirmação por voz valem igual.

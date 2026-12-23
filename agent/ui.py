@@ -23,7 +23,7 @@ DID = {"HassTurnOn": "Ligou", "HassTurnOff": "Desligou", "HassSetPosition": "Aju
        "pc_volume": "Ajustou o volume", "pc_media": "Controlou a mídia", "pc_open_url": "Abriu o site", "pc_web_search": "Abriu a pesquisa",
        "pc_type": "Digitou", "pc_keys": "Usou o atalho", "pc_click": "Clicou em", "pc_click_visual": "Clicou em", "pc_look": "Olhou a tela", "pc_mouse": "Mexeu o mouse", "pc_deskdive": "Testou o DeskDive",
        "pc_lock": "Bloqueou o PC", "pc_power": "Energia do PC", "ag_search": "Pesquisou", "ag_reminder": "Lembretes", "ag_watch": "Avisos", "ag_calendar": "Agenda",
-       "ag_memory": "Memória", "ag_routine": "Rotinas", "alexa_comando": "Pediu à Alexa:", "falar_mensagem_personalizada": "Falou pela Alexa:",
+       "ag_memory": "Memória", "ag_routine": "Rotinas", "ag_call": "Chamou:", "alexa_comando": "Pediu à Alexa:", "falar_mensagem_personalizada": "Falou pela Alexa:",
        "camera_tirar_foto": "Fotografou:", "ao_vivo": "Abriu a câmera:", "vou_jogar": "Preparou a casa para jogar", "HassVacuumCleanArea": "Mandou aspirar", "HassStopMoving": "Parou",
        "HassMediaPrevious": "Voltou a faixa", "HassSetVolumeRelative": "Ajustou o volume", "HassMediaPlayerMute": "Silenciou", "HassMediaPlayerUnmute": "Tirou do mudo",
        "HassListCompleteItem": "Concluiu na lista", "HassListRemoveItem": "Tirou da lista"}
@@ -56,7 +56,7 @@ def action(name, a):
              "HassSetVolume": ("sound", "sound"), "HassMediaPause": ("sound", "sound"), "HassMediaUnpause": ("sound", "sound"), "HassMediaNext": ("sound", "sound"),
              "HassListAddItem": ("note", "list"), "alexa_comando": ("sound", "sound"), "falar_mensagem_personalizada": ("sound", "sound"), "camera_tirar_foto": ("look", "target"), "ao_vivo": ("look", "target"), "get_items": ("note", "list"), "pc_volume": ("sound", "sound"), "pc_media": ("sound", "sound"),
              "pc_look": ("look", "target"), "pc_mouse": ("pc", "target"), "pc_deskdive": ("look", "target"), "pc_click_visual": ("look", "target"), "pc_lock": ("pc", "lock"), "pc_power": ("pc", "lock"), "pc_web_search": ("search", "globe"),
-             "ag_search": ("search", "globe"), "ag_reminder": ("note", "clock"), "ag_watch": ("note", "clock"), "ag_calendar": ("note", "clock"), "ag_memory": ("note", "list"), "ag_routine": ("note", "list")}
+             "ag_search": ("search", "globe"), "ag_reminder": ("note", "clock"), "ag_watch": ("note", "clock"), "ag_calendar": ("note", "clock"), "ag_memory": ("note", "list"), "ag_routine": ("note", "list"), "ag_call": ("alarm", "bell")}
     kind, icon = fixed.get(n) or (("pc", "window") if n.startswith("pc_") else ("home", icon) if n.startswith("Hass") else ("check", "house"))
     return {"kind": kind, "icon": icon, "on": n != "HassTurnOff" and a.get("position") != 0}
 
