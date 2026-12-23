@@ -35,7 +35,7 @@ x-casaos:
   scheme: http
   icon: https://raw.githubusercontent.com/rodrigo-mendonca/helena/main/web/logo.svg
   category: Home
-  version: "0.3.0"
+  version: "0.4.0"
   architectures:
     - amd64
     - arm64
