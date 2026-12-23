@@ -96,7 +96,7 @@ mudo = "#ff6b6b"
 jogo = "#b18cff"
 
 [rede]
-# Outros aparelhos da casa (Raspberry Pi com microfone e caixa) falam com ela pela rede local. Veja "Outros cômodos" no README.
+# Outros aparelhos da casa (computador convidado ou Raspberry Pi) falam com ela pela rede local. Veja docs/outros-comodos.md.
 ativa = false         # o configurador pergunta se você quer ligar
 porta = 8766
 redes = []            # vazio = só a rede deste PC (ex.: 192.168.0.*). Ou liste: ["192.168.0.0/24"]

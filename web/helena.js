@@ -92,7 +92,8 @@ $("mic").onclick = () => fetch("microfone", {method: "POST", headers: {"X-Helena
 /* ---------- personagem 3D (personagem.js) ---------- */
 const bars = [...$("hearing").querySelectorAll(".bars i")], stage = $("girl");
 let voice = 0, mic = 0, girl = null, dressed = false;
-const fit = () => girl?.resize(stage.clientWidth, stage.clientHeight, Math.min(devicePixelRatio || 1, 2));
+let ease = 1;                                  // aparelho lento (Raspberry): desenha com menos pontos
+const fit = () => girl?.resize(stage.clientWidth, stage.clientHeight, Math.min(devicePixelRatio || 1, 2) * ease);
 // [personagem] e [cores], em config.toml.
 const TONE = {esperando: "sleep", ouvindo: "listen", pensando: "think", falando: "talk", mudo: "mute", jogo: "game"};
 function dress(h) {
@@ -186,10 +187,18 @@ function dots(t, dt) {
 // A cor da transição vem em oklab; um ponto pintado devolve o valor em RGB que o 3D entende.
 const paint = Object.assign(document.createElement("canvas"), {width: 1, height: 1}).getContext("2d", {willReadFrequently: true});
 const tone = () => { paint.fillRect(0, 0, 1, 1); const [r, gr, b] = paint.getImageData(0, 0, 1, 1).data; return `rgb(${r},${gr},${b})`; };
-let prev = performance.now(), skip = 0;
+let prev = performance.now(), skip = 0, took = 0, count = 0, odd = false;
+function pace(ms) {
+  if (ms > 400) { took = count = 0; return; }   // a janela estava escondida
+  took += ms;
+  if (++count < 45) return;
+  if (took / count > 42 && ease > .5) { ease = Math.max(.5, ease * .75); fit(); }
+  took = count = 0;
+}
 function frame(t) {
   requestAnimationFrame(frame);
   if ((mood === "sleep" || mood === "off" || mood === "mute" || mood === "game") && (skip = (skip + 1) % (mood === "sleep" ? 2 : 3))) return;   // parada, gasta um terço
-  const dt = Math.min(.05, (t - prev) / 1000); prev = t; paint.fillStyle = getComputedStyle(body).getPropertyValue("--acc").trim() || color; color = tone(); draw(t, dt); dots(t, dt);
+  if (girl && mood !== "sleep" && mood !== "off" && mood !== "mute" && mood !== "game") pace(t - prev);
+  const dt = Math.min(.05, (t - prev) / 1000); prev = t; odd = !odd; paint.fillStyle = getComputedStyle(body).getPropertyValue("--acc").trim() || color; color = tone(); draw(t, dt); if (ease > .6 || odd) dots(t, ease > .6 ? dt : dt * 2);
 }
 apply(null); requestAnimationFrame(frame);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Helena em outro cômodo: manda o microfone deste aparelho para o PC e toca a resposta.
 Uso: python3 helena_sala.py --sala "Quarto" --codigo CODIGO     (o código sai do ícone da Helena, no PC)
+Com --tela, mostra também a página da Helena (computador convidado): http://127.0.0.1:8765, só neste aparelho.
 Precisa de numpy e sounddevice. Com livekit, dá para interromper a fala dela mesmo com a caixa alta."""
 import argparse, base64, hashlib, json, os, queue, select, socket, ssl, struct, sys, threading, time
 from collections import deque
@@ -122,6 +123,93 @@ def pick(kind, dev, rates):
     return rates[0]
 
 
+def defaults():
+    """Microfone e caixa padrão do Windows agora; o PortAudio só os consulta ao abrir. None: não dá para saber."""
+    try:
+        import comtypes
+        from pycaw.pycaw import AudioUtilities
+        comtypes.CoInitialize()
+        out = AudioUtilities.GetSpeakers()
+        return AudioUtilities.GetMicrophone().GetId(), getattr(out, "id", None) or out.GetId()
+    except Exception:
+        return None
+
+
+def follow_parent():
+    """Fecha junto com o Helena.exe que nos abriu."""
+    pid = os.environ.get("HELENA_PAI", "")
+    if os.name != "nt" or not pid.isdigit():
+        return
+    import ctypes
+    k = ctypes.WinDLL("kernel32")
+    k.OpenProcess.restype = ctypes.c_void_p
+    if h := k.OpenProcess(0x100000, False, int(pid)):
+        threading.Thread(target=lambda: (k.WaitForSingleObject(ctypes.c_void_p(h), 0xFFFFFFFF), os._exit(0)), daemon=True).start()
+
+
+class Refused(OSError):
+    pass
+
+
+class Screen:
+    """A página da Helena neste computador. Cada pedido do navegador segue por uma conexão cifrada até o PC principal."""
+    WAIT = """<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=4><title>Helena</title>
+<body style="margin:0;height:100vh;display:grid;place-items:center;background:#1b2140;color:#fff;font:20px 'Segoe UI',sans-serif;text-align:center">
+<div><b>Procurando a Helena...</b><p style="color:#aeb6dc">Confira se o computador principal está ligado e na mesma rede.</p></div>"""
+
+    def __init__(self, room, port):
+        self.room, self.sock = room, socket.create_server(("127.0.0.1", port))
+        self.url = f"http://127.0.0.1:{self.sock.getsockname()[1]}/"
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            c, _ = self.sock.accept()
+            threading.Thread(target=self.serve, args=(c,), daemon=True).start()
+
+    def serve(self, c):
+        s = None
+        try:
+            c.settimeout(90)
+            first = c.recv(65536)
+            if not first:
+                return
+            try:
+                s = self.room.connect(True)
+            except OSError:
+                if first.startswith(b"GET / "):          # as outras o navegador tenta de novo sozinho
+                    page = self.WAIT.encode()
+                    c.sendall(b"HTTP/1.1 503 -\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(page) + page)
+                return
+            s.sendall(first)
+            threading.Thread(target=self.back, args=(s, c), daemon=True).start()
+            while data := c.recv(65536):
+                s.sendall(data)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.close(s, c)
+
+    def back(self, s, c):
+        try:
+            while data := s.recv(65536):
+                c.sendall(data)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.close(s, c)
+
+    @staticmethod
+    def close(s, c):
+        for x in (c, s):
+            try:
+                if x is c:
+                    c.shutdown(socket.SHUT_RDWR)
+                x and x.close()
+            except (OSError, ValueError):
+                pass
+
+
 class Room:
     def __init__(self, a):
         raw = json.loads(base64.urlsafe_b64decode(a.codigo + "=" * (-len(a.codigo) % 4)))
@@ -159,24 +247,27 @@ class Room:
         out[:] = np.concatenate([x, np.zeros(need, np.int16)]).tobytes()
 
     # --- rede
-    def connect(self):
+    def connect(self, screen=False):
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE   # o certificado é próprio: conferimos a impressão digital
         last = OSError("nenhum endereço no código")
-        for h in self.hosts:
+        for h in self.hosts[:1] if screen else self.hosts[:]:     # a página não espera: tenta um por vez
             try:
-                s = socket.create_connection((h, self.port), 5)
+                s = socket.create_connection((h, self.port), 2 if screen else 5)
                 s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 s = tls.wrap_socket(s)
                 if hashlib.sha256(s.getpeercert(True)).hexdigest() != self.print:
                     s.close()
                     raise OSError("quem respondeu não é a Helena deste código")
-                s = Wire(s, 12)
-                hello = json.dumps({"sala": self.name, "senha": self.key}).encode()
+                s = Wire(s, 90 if screen else 12)
+                hello = json.dumps({"sala": self.name, "senha": self.key, **({"tela": True} if screen else {})}).encode()
                 s.sendall(HEAD.pack(b"H", len(hello)) + hello)
+                self.hosts.sort(key=lambda x: x != h)      # da próxima vez, começa pelo endereço que respondeu
                 return s
             except OSError as e:
                 last = e
+        if screen:
+            self.hosts.append(self.hosts.pop(0))
         raise last
 
     def read(self, s, n):
@@ -200,17 +291,24 @@ class Room:
             s.close()
 
     def run(self):
-        block = FRAME * self.rin // RATE
         said = None
         while True:
             s = None
             try:
+                self.rin, self.rout = pick("input", self.dev[0], (RATE, 48000)), pick("output", self.dev[1], (24000, 48000))
+                block, using, looked = FRAME * self.rin // RATE, defaults(), time.time()
                 s = self.connect()
                 with sd.RawInputStream(self.rin, block, dtype="int16", channels=1, device=self.dev[0], callback=self.mic), \
                         sd.RawOutputStream(self.rout, self.rout // 50, dtype="int16", channels=1, device=self.dev[1], callback=self.speaker):
                     while True:
                         k, n = HEAD.unpack(self.read(s, HEAD.size))
                         d = self.read(s, n)
+                        if k == b"N":
+                            raise Refused("o código não vale mais; pegue outro no computador principal")
+                        if k == b"P" and None in self.dev and time.time() - looked > 3:
+                            looked, now = time.time(), defaults()
+                            if using and now and now != using:
+                                raise OSError("o microfone ou a caixa padrão mudou")
                         if not self.on:        # a primeira resposta confirma que o código foi aceito
                             self.on, said = True, None
                             print(f"Conectado. Diga Helena para começar. Cômodo: {self.name}", flush=True)
@@ -225,7 +323,7 @@ class Room:
             except (OSError, ValueError, sd.PortAudioError) as e:
                 if str(e) != said:
                     said = str(e)
-                    print("Sem conexão; tentando de novo:", said, flush=True)
+                    print("Microfone ou caixa indisponível; tentando de novo:" if isinstance(e, sd.PortAudioError) else "Sem conexão; tentando de novo:", said, flush=True)
             finally:
                 self.on = False
                 if s:
@@ -257,14 +355,31 @@ if __name__ == "__main__":
     p.add_argument("--codigo", default=os.environ.get("HELENA_CODIGO"), help="código de conexão")
     p.add_argument("--microfone", default=os.environ.get("HELENA_MICROFONE", ""), help="parte do nome; vazio = padrão")
     p.add_argument("--caixa", default=os.environ.get("HELENA_CAIXA", ""), help="parte do nome; vazio = padrão")
+    p.add_argument("--tela", action="store_true", help="mostra também a página da Helena neste computador")
+    p.add_argument("--convite", help="arquivo com {\"codigo\", \"sala\"}, no lugar de --sala e --codigo")
+    p.add_argument("--porta", type=int, default=8765, help="porta da página; 0 escolhe uma livre")
     p.add_argument("--testar", action="store_true", help="grava e toca de volta")
     p.add_argument("--listar", action="store_true", help="mostra os dispositivos de áudio")
     a = p.parse_args()
+    if a.convite:
+        with open(a.convite, encoding="utf-8-sig") as f:
+            a.__dict__.update({k: v for k, v in json.load(f).items() if k in ("codigo", "sala")})
     if a.listar:
         print(sd.query_devices())
     elif a.testar:
-        test(a)
+        try:
+            test(a)
+        except sd.PortAudioError as e:
+            sys.exit(f"Não consegui usar o microfone ou a caixa de som: {e}")
     elif not a.codigo:
         sys.exit("Falta o --codigo (ícone da Helena no PC > Conectar outro cômodo).")
     else:
-        Room(a).run()
+        room = Room(a)
+        if a.tela:
+            follow_parent()
+            try:
+                page = Screen(room, a.porta)
+            except OSError:
+                page = Screen(room, 0)         # outro programa já usa a porta
+            print("TELA", page.url, flush=True)
+        room.run()

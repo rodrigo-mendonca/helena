@@ -1,9 +1,10 @@
-"""Outros cômodos: aparelhos na rede local (satelite/helena_sala.py) mandam o microfone e tocam a voz.
+"""Outros aparelhos na rede local (satelite/helena_sala.py) mandam o microfone, tocam a voz e podem mostrar a tela.
 Cada um tem a própria conversa, mas casa, PC, LLM e pessoas são os mesmos.
 
 Segurança: TLS com certificado próprio, que o aparelho confere pela impressão digital, mais uma senha aleatória.
 As duas vão no código de conexão (dados/rede.json). Só aceita a rede local.
-Mensagens: 1 letra + tamanho (uint32) + dados. Do aparelho: A (som). Para o aparelho: V (voz), X (cale-se), P (vivo)."""
+Mensagens: 1 letra + tamanho (uint32) + dados. Do aparelho: A (som). Para o aparelho: V (voz), X (cale-se), P (vivo), N (código recusado).
+Computador convidado: cada pedido da página dele chega em uma conexão própria, que se apresenta com "tela" e depois fala HTTP."""
 import base64, copy, hashlib, hmac, ipaddress, json, os, queue, re, secrets, select, socket, ssl, struct, subprocess, threading, time
 import numpy as np
 from .audio import FRAME, RATE, Speaker
@@ -78,6 +79,22 @@ class Wire:
 
     def close(self):
         self.sock.close()
+
+
+def hello_of(s):
+    """A apresentação do aparelho, antes de saber se é som ou tela."""
+    def exact(n):
+        b = b""
+        while len(b) < n:
+            x = s.recv(n - len(b))
+            if not x:
+                raise ConnectionError("fechou")
+            b += x
+        return b
+    kind, n = HEAD.unpack(exact(HEAD.size))
+    if n > 4096:
+        raise ConnectionError("apresentação grande demais")
+    return kind, exact(n)
 
 
 class Link:
@@ -208,6 +225,10 @@ def make_room(main, name):
         def sound_in(self, data):
             talk, like = struct.unpack_from("<Bf", data)
             x = np.frombuffer(data, np.int16, offset=5) if (len(data) - 5) % 2 == 0 else np.zeros(0, np.int16)
+            if self.muted:
+                return
+            if self.ui and len(x):
+                self.ui.mic = min(1.0, float(np.sqrt(np.mean((x[FRAME:] if talk and len(x) > FRAME else x[:FRAME]).astype(np.float32) ** 2))) / 3000)
             if len(x) in (FRAME, 2 * FRAME) and self.mic_in.qsize() < 100:
                 self.mic_in.put((x[:FRAME], x[FRAME:] if len(x) > FRAME else None, bool(talk), like))
     return Room()
@@ -243,24 +264,24 @@ class Server:
         try:
             s.settimeout(10)
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            link = Link(Wire(self.tls.wrap_socket(s, server_side=True), 10))
-            kind, data = link.read()
+            s = self.tls.wrap_socket(s, server_side=True)
+            kind, data = hello_of(s)
             hello = json.loads(data) if kind == b"H" else {}
             if not hmac.compare_digest(str(hello.get("senha", "")).encode(), self.key["senha"].encode()):
                 self.bad[ip] = (self.bad.get(ip, (0, 0))[0] + 1, time.time())
                 log(f"[aparelho recusado: {ip}, código errado]")
+                s.sendall(HEAD.pack(b"N", 0))
                 return
             self.bad.pop(ip, None)
             name = re.sub(r"[^\w \-]", "", str(hello.get("sala", ""))).strip()[:30] or "Sala"
+            if hello.get("tela"):
+                return self._page(s, ip, name)
             with self.lock:
-                if name not in self.a.rooms and len(self.a.rooms) >= 12:
+                room = self._room(name)
+                if not room:
                     return
-                room = self.a.rooms.get(name) or make_room(self.a, name)
-                end = time.time() + 5
-                while not hasattr(room, "mic_in") and time.time() < end:
-                    time.sleep(0.02)
+                link = Link(Wire(s, 10))
                 room.attach(link)
-                self.a.rooms[name] = room
             link.put(b"P")
             log(f"[{name} conectado: {ip}; pedidos sem cômodo valem para {room.fast.area}]")
             while link.alive:
@@ -275,11 +296,51 @@ class Server:
                 room.detach(link)
             link.close() if link else s.close()
 
+    def _room(self, name):
+        if name not in self.a.rooms:
+            if len(self.a.rooms) >= 12:
+                return None
+            room = make_room(self.a, name)
+            end = time.time() + 5
+            while not hasattr(room, "mic_in") and time.time() < end:
+                time.sleep(0.02)
+            self.a.rooms[name] = room
+        return self.a.rooms[name]
+
+    def _page(self, s, ip, name):
+        """Um pedido da tela de um computador convidado: a mesma página, com a conversa só dele."""
+        from .ui import UI
+        with self.lock:
+            room = self._room(name)
+            if room and not room.ui:
+                room.ui = UI(room, NOME, guest=True)
+        if room:
+            s.settimeout(75)                   # conexão ociosa do navegador
+            try:
+                room.ui.handler(s, (ip, 0), None)
+            except OSError:
+                pass                           # a página fechou
+
     def guide(self):
         """Abre as instruções com o comando já pronto para o aparelho."""
         f = ROOT / "dados/conectar.txt"
         user = "pi@raspberrypi.local"
-        f.write_text(f"""CONECTAR OUTRO CÔMODO
+        f.write_text(f"""CONECTAR OUTRO APARELHO
+
+O código é uma senha: não o envie a ninguém de fora da casa. Ele vale só na rede desta casa.
+
+{code()}
+
+------------------------------------------------------------
+OUTRO COMPUTADOR COM WINDOWS (mostra a {NOME}, com microfone e som)
+
+1. Leve o Helena.exe para o outro computador, por pendrive ou baixando de novo, e abra.
+2. Escolha "Convidado", cole o código acima e diga em que cômodo ele fica (o nome usado no Home Assistant).
+
+Este computador faz todo o trabalho e precisa estar ligado.
+
+------------------------------------------------------------
+RASPBERRY PI OU OUTRO LINUX (com --tela, mostra a {NOME}; sem --tela, só microfone e som)
 
 1. No PC, copie os arquivos para o Raspberry (troque {user} pelo seu usuário e endereço):
 
@@ -287,11 +348,11 @@ scp "{ROOT / 'satelite'}\\*" {user}:
 
 2. No Raspberry, com o microfone e a caixa ligados (troque "Quarto" pelo nome do cômodo, igual ao do Home Assistant):
 
-bash instalar.sh "Quarto" {code()}
+bash instalar.sh "Quarto" {code()} --tela
 
 Ele instala, testa o som e passa a ligar sozinho. Depois é só dizer "{NOME}" perto dele.
 
-O código acima é uma senha: não o envie a ninguém. Para trocar, feche a assistente, apague
+Para trocar o código, feche a assistente, apague
 dados\\rede.json e dados\\rede.pem, abra de novo e repita o passo 2 em cada aparelho.
 """, encoding="utf-8")
         subprocess.Popen(["notepad.exe", str(f)])

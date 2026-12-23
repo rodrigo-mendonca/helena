@@ -13,10 +13,10 @@ A Helena roda no seu computador. O projeto não tem servidor, não cria conta, n
 - **Pesquisas:** quando você pede informação atual, o texto da pesquisa vai para Bing, Google, Yahoo e DuckDuckGo.
 - **Sites e programas:** abrem quando você pede.
 - **Home Assistant:** se você ligar a casa, os comandos vão para o endereço que você informou.
-- **Outros cômodos:** se você ligar, o som passa cifrado entre os aparelhos e este computador, só na rede local.
+- **Outros aparelhos:** se você ligar, o som e a tela passam cifrados entre os aparelhos e este computador, só na rede local.
 
 ## O que nunca sai
-O som do microfone, fora da ligação com os seus outros cômodos, e as assinaturas de voz.
+O som do microfone, fora da ligação com os seus outros aparelhos, e as assinaturas de voz.
 
 ## O que fica guardado neste computador
 - Assinaturas de voz, notas, aniversários, agendas, lembretes e o registro do que foi dito, na pasta `dados`.
@@ -25,4 +25,4 @@ O som do microfone, fora da ligação com os seus outros cômodos, e as assinatu
 Ninguém além de quem usa este computador tem acesso. Ao remover o programa, você escolhe se quer apagar tudo.
 
 ## Como desligar
-Escolha o Ollama como cérebro, deixe a casa e os outros cômodos desligados e não peça pesquisas: depois de instalada, ela funciona sem enviar nada. Tudo se muda em **Configurar de novo...**, no ícone perto do relógio.
+Escolha o Ollama como cérebro, deixe a casa e os outros aparelhos desligados e não peça pesquisas: depois de instalada, ela funciona sem enviar nada. Tudo se muda em **Configurar de novo...**, no ícone perto do relógio.

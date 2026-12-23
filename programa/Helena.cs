@@ -23,11 +23,13 @@ static class Helena
     // Pacote oficial da Python Software Foundation no NuGet: não precisa de administrador nem mexe no Python que a pessoa já tem.
     const string PythonUrl = "https://www.nuget.org/api/v2/package/python/3.11.9";
     const string PythonHash = "9283876d58c017e0e846f95b490da3bca0fc0a6ee1134b2870677cfb7eec3c67";
-    const string AgentMutex = "Local\\helena-agente-de-voz", CloseEvent = "Local\\helena-fechar";
+    static readonly string Test = Environment.GetEnvironmentVariable("HELENA_CONVIDADO_TESTE") ?? "";      // teste: convidado ao lado da assistente de verdade
+    public static readonly string AgentMutex = "Local\\helena-agente-de-voz" + Test, CloseEvent = "Local\\helena-fechar" + Test;
     const string UninstallKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Helena";
-    static readonly string[] Personal = { "config.local.toml", "config.local.toml.anterior", ".env", ".env.anterior", "dados", "personalizar" };
+    static readonly string[] Personal = { "config.local.toml", "config.local.toml.anterior", ".env", ".env.anterior", "convidado.json", "dados", "personalizar" };
 
     public static string Root;
+    public static bool Guest;                                  // computador convidado: só tela, microfone e som
     public static readonly string Exe = Assembly.GetExecutingAssembly().Location;
     public static Version Current { get { return Assembly.GetExecutingAssembly().GetName().Version; } }
 
@@ -41,11 +43,12 @@ static class Helena
         bool portable = File.Exists(Path.Combine(here, "agent", "__main__.py"));     // instalada, ou rodando da pasta do projeto
         Root = portable ? here : Environment.GetEnvironmentVariable("HELENA_PASTA")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Helena");
+        Guest = Convite.Exists;
         try
         {
             if (args.Contains("--desinstalar")) return Uninstall();
             bool configure = args.Contains("--configurar"), first;
-            using (var mine = new Mutex(false, "Local\\helena-programa"))
+            using (var mine = new Mutex(false, "Local\\helena-programa" + Test))
             {
                 try { first = mine.WaitOne(0); } catch (AbandonedMutexException) { first = true; }
                 if (!first || Running())
@@ -57,10 +60,11 @@ static class Helena
                     }
                     else if (configure)
                     {
-                        if (!Configurador.Run(null)) return 0;
+                        if (!(Guest ? Convite.Ask(null) : Configurador.Run(null))) return 0;
                         configure = false;
                         if (!Ask("Configuração gravada. Reabrir a assistente agora para valer?")) return 0;
                     }
+                    else if (Running() && Guest) { Convidado.Open(); return 0; }
                     else if (Running()) { Python("-m agent" + (args.Contains("--inicio") ? " --inicio" : "")); return 0; }   // só mostra a tela
                     else { Tell("A assistente já está sendo preparada em outra janela."); return 0; }
                     if (!CloseAgent()) { Tell("A assistente não fechou. Use o ícone perto do relógio > Sair e tente de novo."); return 1; }
@@ -141,12 +145,13 @@ static class Helena
         }
     }
 
+    public static string StartLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Helena (assistente de voz).lnk"); } }
     static string MenuLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Helena.lnk"); } }
 
-    static void Shortcut(string link, string exe)
+    public static void Shortcut(string link, string exe, string args = "")
     {
         dynamic s = ((dynamic)Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"))).CreateShortcut(link);
-        s.TargetPath = exe; s.WorkingDirectory = Root; s.Save();
+        s.TargetPath = exe; s.Arguments = args; s.WorkingDirectory = Root; s.Save();
     }
 
     static int Uninstall()
@@ -157,7 +162,7 @@ static class Helena
         if (r == DialogResult.Cancel) return 0;
         if (!CloseAgent()) { Tell("Feche a assistente antes: ícone perto do relógio > Sair."); return 1; }
         bool real = Environment.GetEnvironmentVariable("HELENA_PASTA") == null;      // teste: não mexe no Windows
-        if (real) foreach (string f in new[] { MenuLink, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Helena (assistente de voz).lnk") }) if (File.Exists(f)) File.Delete(f);
+        if (real) foreach (string f in new[] { MenuLink, StartLink }) if (File.Exists(f)) File.Delete(f);
         if (real) Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
         foreach (string p in Directory.GetFileSystemEntries(Root))
         {
@@ -213,12 +218,12 @@ static class Helena
     /// Instala as bibliotecas quando o requirements.txt muda.
     public static void Libraries(Action<string> say, Func<string, Action<string>, int> python)
     {
-        string want = Path.Combine(Root, "requirements.txt"), have = Path.Combine(PythonDir, "instalado.txt");
+        string want = Path.Combine(Root, Guest ? "requirements-convidado.txt" : "requirements.txt"), have = Path.Combine(PythonDir, "instalado.txt");
         if (File.Exists(have) && File.ReadAllText(have) == File.ReadAllText(want)) return;
-        say("Instalando os componentes (a primeira vez baixa cerca de 4 GB)...");
+        say("Instalando os componentes (a primeira vez baixa cerca de " + (Guest ? "100 MB" : "4 GB") + ")...");
         const string pip = "-m pip install --no-input --disable-pip-version-check --progress-bar off ";
         if (python("-m pip --version", x => { }) != 0) python("-m ensurepip", say);
-        if (python(pip + "-r requirements.txt", say) != 0 || python(pip + "--no-deps omnivoice==0.2.1", say) != 0)
+        if (python(pip + "-r " + Path.GetFileName(want), say) != 0 || !Guest && python(pip + "--no-deps omnivoice==0.2.1", say) != 0)
             throw new Erro("Não consegui instalar os componentes. Confira a internet e tente de novo.");
         File.Copy(want, have, true);
     }
@@ -279,7 +284,7 @@ static class Helena
 class Janela : Form
 {
     readonly bool portable, quiet;
-    bool configure, opening, done;
+    bool configure, opening, done, shown;
     readonly Label status = new Label { AutoSize = false, Dock = DockStyle.Fill, Font = Tema.Grande, ForeColor = Tema.Escuro, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
     readonly ProgressBar bar = new ProgressBar { Style = ProgressBarStyle.Marquee, Dock = DockStyle.Fill, MarqueeAnimationSpeed = 25 };
     readonly TextBox log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, BackColor = Color.White, ForeColor = Tema.Suave, BorderStyle = BorderStyle.FixedSingle, TabStop = false };
@@ -287,6 +292,7 @@ class Janela : Form
     readonly FlowLayoutPanel foot = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Visible = false };
 
     Ilha island;
+    Convidado guest;
 
     public Janela(bool portable, bool configure, bool quiet)
     {
@@ -336,12 +342,43 @@ class Janela : Form
         });
     }
 
+    void WorkGuest()
+    {
+        if (configure || !Convite.Exists)
+        {
+            bool ok = false;
+            Ui(() => { ok = Convite.Ask(Visible ? this : null); });
+            if (!ok) { done = true; Ui(Close); return; }
+            configure = false;
+        }
+        Helena.GetPython(Say);
+        Helena.Libraries(Say, (a, say) => Helena.Python(a, say));
+        opening = true;
+        Say("Procurando o computador principal...");
+        bool again;
+        do
+        {
+            again = false;
+            Ui(() => guest = new Convidado(() => { done = true; Helena.KillChild(); }, () => { if (Convite.Ask(null)) { again = true; Helena.KillChild(); } }));
+            int code = Helena.Python("satelite/helena_sala.py --tela --convite convidado.json", x =>
+            {
+                Say(x);
+                Ui(() => { if (guest != null && guest.Feed(x)) { Hide(); if (!quiet && !shown) Convidado.Open(); shown = true; } });
+            });
+            Ui(() => { guest.Dispose(); guest = null; });
+            if (code != 0 && !done && !again) throw new Erro("A assistente parou de funcionar.");
+        } while (again);
+        done = true;
+        Ui(Close);
+    }
+
     void Work()
     {
         try
         {
             Say("Conferindo o que já está pronto...");
             if (!portable) Helena.Install(Say);
+            if (Helena.Guest) { WorkGuest(); return; }
             Helena.GetPython(Say);
             if (configure || !File.Exists(Path.Combine(Helena.Root, "config.local.toml")))
             {

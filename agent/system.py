@@ -182,7 +182,7 @@ def tray(agent, name):
         I(f"Abrir a tela da {name}", lambda *_: open_ui(), enabled=lambda _: bool(agent.ui)),
         I("Desligar microfone", lambda *_: agent.toggle_mic(), checked=lambda _: agent.muted, default=True),
         I("Modo jogo", bg(lambda: agent.game_mode(not agent.gaming)), checked=lambda _: bool(agent.gaming)),
-        I("Conectar outro cômodo...", lambda *_: agent.net.guide(), visible=lambda _: hasattr(agent, "net")),
+        I("Conectar outro aparelho...", lambda *_: agent.net.guide(), visible=lambda _: hasattr(agent, "net")),
         I("Quem ela atende", pystray.Menu(people)),
         I("Ensinar a voz do administrador", bg(agent.teach)),
         I("Iniciar com o Windows", lambda *_: autostart(not autostart()), checked=lambda _: autostart()),

@@ -12,7 +12,7 @@
 - **Cuida da casa** pelo [Home Assistant](https://www.home-assistant.io): luzes, ar, persianas, aspirador, Alexa e câmeras ao vivo na tela.
 - **Controla o Windows:** programas, janelas, volume, mouse, teclado e o que está na tela.
 - **Lembra e avisa:** timers, agenda e lembretes de cada pessoa, rotinas e "me avisa quando...".
-- **Fica em outros cômodos** com um Raspberry Pi, microfone e caixa de som.
+- **Aparece em outros aparelhos:** um segundo computador ou um Raspberry Pi mostra a Helena, ouve e fala; o principal faz o trabalho.
 - **Fica à vista na ilha:** ao minimizar a tela, uma pílula no topo do monitor mostra o que ela ouve e diz.
 - **Pede confirmação** para portas, garagem, tomadas, compras e mensagens.
 
@@ -62,7 +62,7 @@ Isso gera o `dist/Helena.exe`. O compilador já vem no Windows. O exe tem cerca 
 | [Usar](docs/usar.md) | o que dizer, pessoas, tela |
 | [Personalizar](docs/personalizar.md) | nome, personagem, cores, voz, cérebro |
 | [Home Assistant](docs/home-assistant.md) | ligar a casa, câmeras e Alexa |
-| [Outros cômodos](docs/outros-comodos.md) | Raspberry Pi |
+| [Outros aparelhos](docs/outros-comodos.md) | computador convidado e Raspberry Pi |
 | [Problemas comuns](docs/problemas.md) | quando algo não funciona |
 | [Por dentro](docs/arquitetura.md) | como o código se organiza |
 | [Segurança](SECURITY.md) | limites da voz e cuidados |

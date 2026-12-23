@@ -116,6 +116,9 @@ class Agent(Calling, Identity):
                 r.speaker.say(text)
         if self.ui:                            # aparece na tela mesmo no horário de silêncio
             self.ui.show("alarm" if loud else "alert", "bell" if loud else "warn", text)
+        for r in there:
+            if r.ui:
+                r.ui.show("alarm" if loud else "alert", "bell" if loud else "warn", text)
         if self.icon:
             try:
                 self.icon.notify(text, CFG["ativacao"]["nomes"][0])
@@ -186,7 +189,11 @@ class Agent(Calling, Identity):
         try:
             with self.turn_lock:
                 self.extras.person, self.extras.room = self.person, self.room
-                return self._handle(text, t0, called, voice)
+                self.main.serving = self       # a tela que mostra o que está sendo feito
+                try:
+                    return self._handle(text, t0, called, voice)
+                finally:
+                    self.main.serving = None
         finally:
             self.busy = False
 

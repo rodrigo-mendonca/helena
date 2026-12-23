@@ -20,7 +20,7 @@ As permissões e confirmações ficam no código (`agent/access.py`, `agent/ha.p
 | `agent/ollama.py` | liga o Ollama e o fecha junto com ela |
 | `agent/ha.py` | MCP do Home Assistant e travas |
 | `agent/pc.py` | apps, janelas, volume, teclado, cliques |
-| `agent/rooms.py` | outros cômodos pela rede; o programa do aparelho fica em `satelite/` |
+| `agent/rooms.py` | outros aparelhos pela rede, com som e tela; o programa deles fica em `satelite/` |
 | `agent/people.py` | reconhecimento de quem fala |
 | `agent/access.py` | apresentação e permissões |
 | `agent/agenda.py` | entende "toda sexta às seis me lembra..." sem o LLM |
@@ -31,7 +31,7 @@ As permissões e confirmações ficam no código (`agent/access.py`, `agent/ha.p
 | `agent/system.py` | ícone, início automático, jogos e recuperação de quedas |
 | `agent/deskdive.py` | visão da tela e clique visual pelo DeskDive (pergunte "está com acesso ao DeskDive?" para ela testar) |
 | `web/` | tela: `personagem.js` (3D), `corpo.js`, `acoes.js` (gestos), `vida.js` (clima e festas) |
-| `satelite/` | programa dos outros cômodos |
+| `satelite/` | programa do computador convidado e do Raspberry |
 
 ## Os cérebros
 O Ollama usa a API local, com ferramentas nativas. Os agentes de linha de comando recebem a conversa pela entrada padrão e respondem em texto; uma ação vem como `FERRAMENTA {"name": ..., "arguments": ...}`. Eles rodam numa pasta vazia, sem as próprias ferramentas:

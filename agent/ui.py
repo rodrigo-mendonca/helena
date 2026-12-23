@@ -1,6 +1,8 @@
-"""Tela da Helena no navegador. Só atende este computador e guarda a conversa apenas na memória."""
-import json, queue, secrets, threading, time
+"""Tela da Helena no navegador. Só atende este computador e guarda a conversa apenas na memória.
+Um computador convidado tem a própria tela: ele a pede pela ligação cifrada de rooms.py, nunca por esta porta."""
+import json, queue, re, secrets, threading, time
 from collections import deque
+from types import SimpleNamespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 from . import mood
@@ -60,21 +62,29 @@ def action(name, a):
 
 
 class UI:
-    def __init__(self, agent, name):
+    def __init__(self, agent, name, guest=False):
         self.a, self.name = agent, name
         self.lock, self.clients, self.msgs = threading.RLock(), [], deque(maxlen=200)
         self.mic, self.last, self.count, self.acts = 0.0, None, 0, 0
-        self.music = mood.Music(lambda: bool(self.clients) and not agent.gaming)
-        self.server = ThreadingHTTPServer(("127.0.0.1", PORT), self._handler())
-        self.server.daemon_threads = True
+        self.guest, self.handler = guest, self._handler()
+        # Convidado: a música é deste PC e quem abre a página é rooms.py.
+        self.music = SimpleNamespace(on=False, peak=0.0) if guest else mood.Music(lambda: bool(self.clients) and not agent.gaming)
         agent.speaker.on_sentence, agent.speaker.on_cut = self.spoke, self.cut
         self.notice = None                     # (texto, hora) do último aviso, para a ilha
         self.photos, self.live = {}, None      # live: (id, câmera, prazo)
-        agent.ha.on_photo, agent.ha.on_live = self.photo, self.camera
+        threading.Thread(target=self._pulse, daemon=True).start()
+        if guest:
+            return
+        self.server = ThreadingHTTPServer(("127.0.0.1", PORT), self.handler)
+        self.server.daemon_threads = True
+        agent.ha.on_photo, agent.ha.on_live = (lambda *a: self.whose().photo(*a)), (lambda *a: self.whose().camera(*a))
         for target in (agent.ha, agent.pc, agent.extras):
             self._watch(target)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        threading.Thread(target=self._pulse, daemon=True).start()
+
+    def whose(self):
+        """A tela de quem fez o pedido que está sendo atendido; sem uma, a deste PC."""
+        return getattr(getattr(self.a, "serving", None), "ui", None) or self
 
     # --- o que aparece na conversa
     def emit(self, e):
@@ -184,19 +194,20 @@ class UI:
         real = target.call
 
         def call(name, args, *rest):
-            self.acts += 1
-            me = self.acts
-            self.emit({"act": {"id": me, "text": describe(name, args).removeprefix(DID.get(name.split("__")[-1], name)).strip(" ·"), **action(name, args)}})
+            ui = self.whose()
+            ui.acts += 1
+            me = ui.acts
+            ui.emit({"act": {"id": me, "text": describe(name, args).removeprefix(DID.get(name.split("__")[-1], name)).strip(" ·"), **action(name, args)}})
             try:
                 ok, out = real(name, args, *rest)
             except Exception as e:
                 ask = type(e).__name__ == "NeedConfirm"
-                self.emit({"act": {"id": me, "ok": "ask" if ask else False}})
+                ui.emit({"act": {"id": me, "ok": "ask" if ask else False}})
                 if not ask:
-                    self.did(name, args, False)
+                    ui.did(name, args, False)
                 raise
-            self.emit({"act": {"id": me, "ok": bool(ok)}})
-            self.did(name, args, ok)
+            ui.emit({"act": {"id": me, "ok": bool(ok)}})
+            ui.did(name, args, ok)
             return ok, out
         target.call = call
 
@@ -251,6 +262,8 @@ class UI:
                 """Recusa outros sites tentando falar com a assistente pelo navegador."""
                 host = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
                 origin = self.headers.get("Origin")
+                if ui.guest:                   # a porta é a do convidado
+                    host = {h} if re.fullmatch(r"127\.0\.0\.1:\d+", h := self.headers.get("Host") or "") else set()
                 return self.headers.get("Host") in host and (not origin or origin.removeprefix("http://") in host)
 
             def reply(self, code, body=b"", kind="text/plain; charset=utf-8"):

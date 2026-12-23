@@ -27,7 +27,7 @@ class Configurador : Form
     const string Enter_ = "Entrar no Home Assistant";
     bool entering;
     readonly CheckBox images = Check("Também enviar fotos das câmeras e da tela para esse serviço, quando eu pedir para ela olhar"),
-        house = Check("Controlar a casa pelo Home Assistant"), rooms = Check("Vou ligar outros cômodos, como um Raspberry Pi (abre uma porta só na rede local)");
+        house = Check("Controlar a casa pelo Home Assistant"), rooms = Check("Vou ligar outros aparelhos: computador ou Raspberry Pi (abre uma porta só na rede local)");
     readonly RadioButton natural = Radio("Natural. Só para uso não comercial; pede mais da placa de vídeo"), light = Radio("Leve. Funciona em qualquer computador");
     readonly Dictionary<string, RadioButton> brains = new Dictionary<string, RadioButton>();
     readonly Panel houseBox = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };

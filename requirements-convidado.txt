@@ -1,0 +1,4 @@
+numpy
+sounddevice
+livekit==1.4.0
+pycaw

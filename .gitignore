@@ -3,6 +3,8 @@
 *.anterior
 config.local.toml
 dados/
+convidado.json
+tela.txt
 personalizar/*
 !personalizar/LEIAME.md
 voz.log
