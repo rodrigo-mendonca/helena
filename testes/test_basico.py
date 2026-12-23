@@ -278,7 +278,7 @@ class Texto(unittest.TestCase):
         self.assertEqual(norm("  Não, É  Você! "), "nao e voce")
 
     def test_nomes(self):
-        for said, name in (("Oi, eu sou a Ana.", "Ana"), ("Meu nome é João", "João"), ("Aí!", None), ("Que horas são?", None), ("Sim", None)):
+        for said, name in (("Oi, eu sou a Ana.", "Ana"), ("Meu nome é João", "João"), ("Aí!", None), ("Que horas são?", None), ("Sim", None), ("Vai pra cozinha.", None), ("Maria Clara", "Maria Clara")):
             self.assertEqual(parse_name(said), name, said)
 
 
@@ -338,11 +338,16 @@ class Fila(unittest.TestCase):
 
 
 class Interfone(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.object(interfone, "seen", dict)
+        p.start()
+        self.addCleanup(p.stop)
+
     def house(self):
         class A(interfone.Intercom):
             def __init__(self, room):
                 self.room, self.person, self.active, self.muted, self.guest, self.relay, self.ui = room, None, False, False, None, None, None
-                self.speaker, self.llm, self.people = mock.Mock(), mock.Mock(), mock.Mock(all={"Júlia": {}, "Pedro": {}})
+                self.speaker, self.llm, self.people = mock.Mock(), mock.Mock(hist=[]), mock.Mock(all={"Júlia": {}, "Pedro": {}})
 
             def leave(self):
                 self.guest, self.active = None, False
@@ -371,6 +376,31 @@ class Interfone(unittest.TestCase):
         self.assertEqual(self.said(room), self.said(bed))
         room.replied("Tá bom", room.speaker.say)
         self.assertIsNone(bed.relay)           # respondeu em um: os outros param de esperar
+
+    def test_como_as_pessoas_falam(self):
+        for s, heard in (("Chama a Julia na sala pra mim.", "Júlia, Pedro está te chamando no Escritorio."), ("Chama Júlia na sala.", "Júlia, Pedro está te chamando no Escritorio."),
+                         ("Eu quero que você chama ela na sala.", "Júlia, Pedro está te chamando no Escritorio."), ("Eu falei pra você avisar a Júlia na sala que eu cheguei", "Júlia, recado de Pedro: eu cheguei.")):
+            office, room, _ = self.house()
+            office.llm.hist = [[{"role": "user", "content": "Chama Julia na sala."}]]
+            self.assertTrue(office.intercom(s, office.speaker.say), s)
+            self.assertEqual(self.said(room), [heard])
+
+    def test_aparelho_desligado(self):
+        office, _, _ = self.house()
+        with mock.patch.object(interfone, "seen", lambda: {"Cozinha": 1}):
+            self.assertTrue(office.intercom("Chama a Júlia na cozinha", office.speaker.say))
+            self.assertIn("seus aparelhos desligados: Cozinha", office.where())
+        self.assertEqual(self.said(office), ["O meu aparelho da cozinha está desligado ou sem conexão agora. Também estou no Quarto e na Sala."])
+
+    def test_sabe_onde_esta(self):
+        office, _, bed = self.house()
+        with mock.patch.object(interfone, "seen", lambda: {"Cozinha": 1, "Escritorio": 1}):
+            for s in ("Vem aqui, você tá aí na sala, não tá?", "Você está na cozinha?", "Você tá no escritório?"):
+                self.assertTrue(office.intercom(s, office.speaker.say), s)
+        self.assertEqual(self.said(office), ["Sim, também estou na Sala.", "O meu aparelho da cozinha está desligado ou sem conexão agora. Também estou no Quarto e na Sala.", "Sim, estou no Escritorio."])
+        bed.room = "Escritorio"                # outro aparelho no mesmo cômodo: quem pede já está ouvindo
+        office.page("Júlia")
+        self.assertEqual(self.said(bed), [])
 
     def test_sem_resposta(self):
         office, room, _ = self.house()

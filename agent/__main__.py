@@ -100,6 +100,7 @@ class Agent(Calling, Identity):
         from .fast import DIAS
         c = f"a pessoa está em: {self.room}; " if self.room else ""
         c += f"{DIAS[now.tm_wday]}, {time.strftime('%Y-%m-%d %H:%M', now)}; quem fala: {self.person or 'desconhecido'}"
+        c += self.where()
         if self.person:
             notes = self.people.all.get(self.person, {}).get("notas")
             c += f"; notas: {' | '.join(notes)}" if notes else ""

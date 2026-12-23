@@ -217,9 +217,8 @@ class Identity:
             self.unsure += bool(n)            # na terceira, é alguém de voz parecida: pergunta o nome
             say("Não reconheci bem a sua voz. Pode repetir com uma frase mais longa?" if n else "Oi! Pode falar.")
             return False
-        elif not n and voice[1] < SHORT and max((self.people.score(x, voice) for x in self.people.all
-                                                 if self.people.all[x]["vozes"]), default=0) >= 0.18:
-            say("Oi! Pode falar.")             # só "Helena" é pouco para dizer que é um estranho
+        elif not n:
+            say("Oi! Pode falar.")             # só "Helena" é pouco para dizer que é um estranho: decide na próxima fala
             return False
         elif not self.asked:
             self.ask_name(say, voice)
@@ -303,6 +302,8 @@ class Identity:
             return False
         other, sure = self.people.who(voice)
         if sure == "sim" and self.served(other) and other != N.get("name"):
+            if N["kind"] == "nome" and (len(N["voices"]) < 2 or INTRO.fullmatch(n)):
+                self.naming = None             # era essa pessoa desde o começo: a próxima frase não é um nome
             return False                       # quem já tem permissão falou no meio: atende normalmente
         if self.ui and N.get("name"):
             self.ui.named(self.msg, N["name"], True)

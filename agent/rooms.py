@@ -7,6 +7,7 @@ Mensagens: 1 letra + tamanho (uint32) + dados. Do aparelho: A (som). Para o apar
 Computador convidado: cada pedido da página dele chega em uma conexão própria, que se apresenta com "tela" e depois fala HTTP."""
 import base64, copy, hashlib, hmac, ipaddress, json, os, queue, re, secrets, select, socket, ssl, struct, subprocess, threading, time
 import numpy as np
+from .interfone import seen
 from .audio import FRAME, RATE, Echo, HighPass, Speaker
 from .common import CFG, NOME, ROOT, log, norm, save_json
 
@@ -301,6 +302,7 @@ class Server:
                 link = Link(Wire(s, 10))
                 room.attach(link)
             link.put(b"P", b"R")               # R: sabe tirar o eco daqui, se o aparelho mandar o que tocou
+            seen(name)
             log(f"[{name} conectado: {ip}; pedidos sem cômodo valem para {room.fast.area}]")
             while link.alive:
                 kind, data = link.read()

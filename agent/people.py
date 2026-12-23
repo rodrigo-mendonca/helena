@@ -33,6 +33,8 @@ def parse_name(text):
         n = norm(w)
         if n in ("de", "da", "do", "dos", "das") and name:
             name.append(n)
+        elif not explicit and w[0].islower() and len(words) > 1:
+            return None                        # "Vai pra cozinha" é uma frase: num nome, o Whisper põe maiúscula em cada parte
         elif n in NOT_NAME or not re.fullmatch(r"[^\W\d_]{2,20}(?:-[^\W\d_]+)?", w):
             if not explicit:
                 return None
