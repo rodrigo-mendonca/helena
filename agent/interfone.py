@@ -7,8 +7,10 @@ WAIT = 25                        # segundos esperando a resposta de quem foi cha
 START = r"(?:(?:por favor|voce pode|pode|consegue|entao|agora|vai la e|(?:eu )?(?:quero|preciso|pedi|falei|disse)(?: (?:que|para|pra))?(?: (?:que )?voce)?) )*"
 PLACE = r"(?:la )?(?:n[ao]s?|em) (?P<place>[\w ]+?)"
 PERSON = r"(?:(?:para|pra) )?(?:[ao]|pr[ao]|ao) (?P<who>\w+)|(?:(?:para|pra) )?(?P<who2>(?!que\b|para\b|pra\b|pr[ao]\b|ao?\b|o\b|n[ao]s?\b|em\b|la\b)\w+)"
+NOTE = r"(?:mand(?:a|e|ar)|envi(?:a|e|ar)|da|dar|deixa) (?:uma? )?(?:mensagem|recado|aviso)"
 CALL = re.compile(rf"{START}cham(?:a|e|ar) (?:{PERSON})(?: {PLACE})?(?: (?:por favor|para mim|pra mim|para ca|pra ca))?")
-TELL = re.compile(rf"{START}(?:avis(?:a|e|ar)|fal(?:a|e|ar)|diz|diga|dizer|da um recado|manda um recado)(?: (?:{PERSON}))?(?: {PLACE})? (?P<how>que|para|pra) (?P<msg>.+)")
+TELL = re.compile(rf"{START}(?:avis(?:a|e|ar)|fal(?:a|e|ar)|diz|diga|dizer|{NOTE})(?: (?:{PERSON}))?(?: {PLACE})? (?P<how>(?:(?:dizendo|falando|avisando) )?que|para|pra) (?P<msg>.+)")
+OPEN = re.compile(rf"{START}(?:{NOTE}|fal(?:a|e|ar))(?: (?:{PERSON}))?(?: {PLACE})?")   # falta o recado
 ASK = re.compile(r"\b(?:voce|helena) (?:(?:tambem|ja) )?(?:esta|ta) (?:(?:ai|la|conectada|ligada|ativa|tambem) )*(?:no (?:aparelho|celular|android) d[ao] |n[ao] )(?P<place>\w+)")
 NOBODY = {"mim", "me", "voce", "isso", "todos", "todo", "um", "uma"}
 FILE = ROOT / "dados/aparelhos.json"            # {cômodo: quando conectou pela última vez}
@@ -33,6 +35,8 @@ def at(place):
 
 class Intercom:
     """Parte do agente que conversa com os outros aparelhos (usa self.others(), de calling.py)."""
+
+    draft = None                 # recado pedido sem dizer qual: espera a próxima fala
 
     def place(self):
         return self.room or CFG["ha"]["area_padrao"]
@@ -87,6 +91,19 @@ class Intercom:
 
     def intercom(self, text, say):
         """Os pedidos claros, sem LLM. Devolve True se era um deles e há aparelho para atender."""
+        d, self.draft = self.draft, None
+        n = norm(text)
+        if d and time.time() < d["until"]:     # a fala depois de "Qual é o recado?"
+            if n in ("nada", "deixa", "deixa pra la", "esquece", "cancela", "nao"):
+                say("Tudo bem.")
+            else:
+                say(self.page(d["who"], d["place"], text) if self.targets(d["place"]) else self.away(d["place"]))
+            return True
+        if any(self.request(t, say) for t in dict.fromkeys([text, *re.split(r"(?<=[.!?])\s+", text)])):
+            return True                        # "Não, Alexa não. Fala na sala.": vale a frase que tem o pedido
+        return False
+
+    def request(self, text, say):
         n = norm(text)
         if ASK.search(n) and not re.search(r"\b(?:quem|alguem|o que|luz|tv)\b", n):     # "você está aí na sala?"
             place = ASK.search(n)["place"]
@@ -97,6 +114,10 @@ class Intercom:
                 say(f"Sim, estou {at(self.place())}." if norm(self.place() or "") == place else self.away(place))
                 return True
         m = CALL.fullmatch(n) or TELL.fullmatch(n)
+        blank = OPEN.fullmatch(n)              # "manda um recado para a Ana na sala": é para quem, e não o recado
+        if blank and re.search(r"\b(?:que|para|pra)\b", blank["place"] or ""):
+            blank = None
+        m = blank or m
         if not m:
             return False
         g = m.groupdict()
@@ -116,7 +137,11 @@ class Intercom:
         msg = g.get("msg") or ""
         if msg:                                # com os acentos de quem falou
             msg = " ".join(text.split()[-len(msg.split()):])
-            msg = msg if g["how"] == "que" else f"é para {msg}"
+            msg = msg if g["how"].endswith("que") else f"é para {msg}"
+        if blank:
+            self.draft = {"who": known or who.capitalize(), "place": place, "until": time.time() + 40}
+            say("Qual é o recado?")
+            return True
         out = self.page(known or who.capitalize(), place, msg)
         self.llm.remember(text, out, [("ag_call", {"person": who, "place": place, "message": msg}, "ok")])
         say(out)

@@ -10,6 +10,16 @@ from .escuta import transcribe, warm_stt
 RATE, FRAME = 16000, 1280  # 80 ms
 
 
+def alike(mic, ref):
+    """0 a 1: quanto o microfone se parece com o que acabou de tocar."""
+    m, r = np.diff(mic.astype(np.float64)), np.diff(ref.astype(np.float64))     # em float32 a soma acumulada perde precisão
+    n = len(m) + len(r)
+    c = np.fft.irfft(np.fft.rfft(r, n) * np.conj(np.fft.rfft(m, n)), n)[:len(r) - len(m)]
+    e = np.concatenate([[0], np.cumsum(r * r)])
+    e = np.sqrt(np.maximum(e[len(m):len(r)] - e[:len(r) - len(m)], 1)) * (np.linalg.norm(m) + 1)
+    return float(np.max(np.abs(c) / e))
+
+
 class Ear:
     """Separa a pessoa do eco da própria assistente. Combina dois sinais, porque cada um falha onde o outro acerta:
     o som bruto pouco parecido com o que está tocando, ou voz que sobrevive ao cancelador de eco."""
@@ -34,6 +44,11 @@ class Ear:
         size = lambda x: float(np.sqrt(np.mean(x.astype(np.float32) ** 2)))
         if not talking:
             return raw, self.raw.speech(raw)
+        if like < 0:
+            # O eco saiu aqui, alinhado com o que tocou: o que sobra é a pessoa. Medido num celular: o som bruto fazia
+            # ela se interromper sozinha; só o limpo, não, e uma voz por cima ainda corta em 0,4 s.
+            self.raw.speech(raw)
+            return clean, self.clean.speech(clean) and size(clean) > max(60, 0.15 * size(raw))
         direct = self.raw.speech(raw) and like < 0.45 and size(raw) > 60
         if clean is None:
             return raw, direct
@@ -383,13 +398,7 @@ class Speaker:
         self.duck_until = time.time() + 0.6
 
     def likeness(self, mic):
-        """0 a 1: quanto o microfone se parece com o que acabou de tocar."""
-        m, r = np.diff(mic.astype(np.float64)), np.diff(self.ref.astype(np.float64))     # em float32 a soma acumulada perde precisão
-        n = len(m) + len(r)
-        c = np.fft.irfft(np.fft.rfft(r, n) * np.conj(np.fft.rfft(m, n)), n)[:len(r) - len(m)]
-        e = np.concatenate([[0], np.cumsum(r * r)])
-        e = np.sqrt(np.maximum(e[len(m):len(r)] - e[:len(r) - len(m)], 1)) * (np.linalg.norm(m) + 1)
-        return float(np.max(np.abs(c) / e))
+        return alike(mic, self.ref)
 
     def said(self, text):
         n = norm(text)

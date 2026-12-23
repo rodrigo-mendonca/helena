@@ -5,7 +5,8 @@ from datetime import datetime
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent import cerebro, compromissos, configurar, extras, interfone
+import numpy as np
+from agent import audio, cerebro, compromissos, configurar, extras, interfone
 from agent.common import merge, norm
 from agent.fila import Line, Own
 from agent.people import parse_name
@@ -337,6 +338,15 @@ class Fila(unittest.TestCase):
         self.assertEqual((seen, x.who, x.trace), ([(None, [])], "Ana", [1]))
 
 
+class Eco(unittest.TestCase):
+    def test_eco_tirado_no_principal(self):
+        e = audio.Ear.__new__(audio.Ear)
+        e.raw = e.clean = mock.Mock(speech=lambda x: True)
+        raw, rest, person = (np.full(audio.FRAME, v, np.int16) for v in (2000, 100, 900))
+        self.assertFalse(e.speech((raw, rest, True, -1.0))[1])     # sobra do eco
+        self.assertTrue(e.speech((raw, person, True, -1.0))[1])    # alguém falando por cima
+
+
 class Interfone(unittest.TestCase):
     def setUp(self):
         p = mock.patch.object(interfone, "seen", dict)
@@ -391,6 +401,18 @@ class Interfone(unittest.TestCase):
             self.assertTrue(office.intercom("Chama a Júlia na cozinha", office.speaker.say))
             self.assertIn("seus aparelhos desligados: Cozinha", office.where())
         self.assertEqual(self.said(office), ["O meu aparelho da cozinha está desligado ou sem conexão agora. Também estou no Quarto e na Sala."])
+
+    def test_pergunta_o_recado(self):
+        for s in ("Manda mensagem na sala.", "Não, Alexa. Eu quero que você fale na sala. Helena da sala.", "Manda um recado para a Júlia na sala"):
+            office, room, _ = self.house()
+            self.assertTrue(office.intercom(s, office.speaker.say), s)
+            self.assertEqual((self.said(office), self.said(room)), (["Qual é o recado?"], []))
+            self.assertTrue(office.intercom("O jantar está pronto.", office.speaker.say))
+            self.assertIn("ecado de Pedro: O jantar está pronto.", self.said(room)[0])
+        office, room, _ = self.house()
+        self.assertTrue(office.intercom("Manda uma mensagem na sala dizendo que eu cheguei", office.speaker.say))
+        self.assertEqual(self.said(room), ["Recado de Pedro: eu cheguei."])
+        self.assertFalse(office.intercom("Manda mensagem para o João", office.speaker.say))
 
     def test_sabe_onde_esta(self):
         office, _, bed = self.house()

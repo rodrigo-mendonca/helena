@@ -8,7 +8,7 @@ Computador convidado: cada pedido da página dele chega em uma conexão própria
 import base64, copy, hashlib, hmac, ipaddress, json, os, queue, re, secrets, select, socket, ssl, struct, subprocess, threading, time
 import numpy as np
 from .interfone import seen
-from .audio import FRAME, RATE, Echo, HighPass, Speaker
+from .audio import FRAME, RATE, Echo, HighPass, Speaker, alike
 from .common import CFG, NOME, ROOT, log, norm, save_json
 
 C = CFG.get("rede", {})
@@ -223,7 +223,7 @@ def make_room(main, name):
 
         def attach(self, link):
             self.cuts = HighPass(), HighPass()
-            self.echo = Echo()
+            self.echo, self.far = Echo(), np.zeros(12 * FRAME)
             old, self.link = self.link, link
             if old:
                 old.close()
@@ -244,8 +244,13 @@ def make_room(main, name):
             if self.muted or len(x) not in (FRAME, 2 * FRAME):
                 return
             if kind == b"R":
-                x = np.concatenate([x[:FRAME], self.echo.pair(x[:FRAME], x[FRAME:])])
+                far = x[FRAME:]
+                x = np.concatenate([x[:FRAME], self.echo.pair(x[:FRAME], far)])
+                self.far = np.concatenate([self.far[FRAME:], far])
+                like = -1.0                    # vale só o som limpo
             x = np.concatenate([cut(x[i * FRAME:(i + 1) * FRAME]) for i, cut in enumerate(self.cuts[:len(x) // FRAME])])
+            if kind == b"R" and talk and np.abs(x[FRAME:]).max() > 50 and alike(x[FRAME:], self.far) >= 0.5:
+                x[FRAME:] = 0                  # no começo de uma frase o atraso da caixa muda, e por ~0,3 s sobra a voz dela
             if self.ui:
                 self.ui.mic = min(1.0, float(np.sqrt(np.mean((x[FRAME:] if talk and len(x) > FRAME else x[:FRAME]).astype(np.float32) ** 2))) / 3000)
             if self.mic_in.qsize() < 100:
