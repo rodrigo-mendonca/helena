@@ -340,6 +340,12 @@ OUTRO COMPUTADOR COM WINDOWS (mostra a {NOME}, com microfone e som)
 Este computador faz todo o trabalho e precisa estar ligado.
 
 ------------------------------------------------------------
+ECHO SHOW DESBLOQUEADO, TABLET OU CELULAR ANDROID 8 OU MAIS NOVO (mostra a {NOME}, com microfone e som)
+
+1. Instale o Helena.apk no aparelho e abra.
+2. Cole o código acima e diga em que cômodo ele fica.
+
+------------------------------------------------------------
 RASPBERRY PI OU OUTRO LINUX (com --tela, mostra a {NOME}; sem --tela, só microfone e som)
 
 1. No PC, copie os arquivos para o Raspberry (troque {user} pelo seu usuário e endereço):

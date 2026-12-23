@@ -5,7 +5,7 @@ import json, os, re, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FORBIDDEN = re.compile(r"(^|/)(\.env|config\.local\.toml|dados/.*|voz\.log|.*\.(pem|key|log|anterior))$")
+FORBIDDEN = re.compile(r"(^|/)(\.env|config\.local\.toml|dados/.*|voz\.log|.*\.(pem|key|p12|senha|log|anterior))$")
 PATTERNS = {"chave privada": r"-----BEGIN [A-Z ]*PRIVATE KEY-----", "token (JWT)": r"eyJ[\w-]{15,}\.[\w-]{15,}\.[\w-]{10,}",
             "chave de API": r"\b(?:sk-[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|AIza[\w-]{30,})", "pasta de usuário": r"(?i)[a-z]:[\\/]+users[\\/]+(?!public)\w+",
             "e-mail": r"\b[\w.+-]+@(?!raspberrypi\.local|users\.noreply)[\w-]+\.[a-z]{2,}\b", "endereço da rede": r"\b(?:192\.168\.(?!0\.)\d+\.\d+|10\.\d+\.\d+\.\d+)\b"}

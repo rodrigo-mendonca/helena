@@ -92,7 +92,8 @@ $("mic").onclick = () => fetch("microfone", {method: "POST", headers: {"X-Helena
 /* ---------- personagem 3D (personagem.js) ---------- */
 const bars = [...$("hearing").querySelectorAll(".bars i")], stage = $("girl");
 let voice = 0, mic = 0, girl = null, dressed = false;
-let ease = 1;                                  // aparelho lento (Raspberry): desenha com menos pontos
+const lite = new URLSearchParams(location.search).has("leve");      // pedida pelo aplicativo em aparelhos com pouca memória
+let ease = lite ? .75 : 1;                                  // aparelho lento (Raspberry): desenha com menos pontos
 const fit = () => girl?.resize(stage.clientWidth, stage.clientHeight, Math.min(devicePixelRatio || 1, 2) * ease);
 // [personagem] e [cores], em config.toml.
 const TONE = {esperando: "sleep", ouvindo: "listen", pensando: "think", falando: "talk", mudo: "mute", jogo: "game"};
@@ -101,7 +102,7 @@ function dress(h) {
   if (dressed) return; dressed = true;
   const css = Object.entries(h.colors || {}).filter(([k, v]) => TONE[k] && /^#[0-9a-f]{6}$/i.test(v)).map(([k, v]) => k === "esperando" ? `:root{--acc:${v}}` : `[data-mood=${TONE[k]}]{--acc:${v}}`);
   if (css.length) document.head.append(make("style", "", css.join("")));
-  import("./personagem.js").then(m => m.create(stage, h.look)).then(g => { girl = g; fit(); new ResizeObserver(fit).observe(stage); stage.classList.add("ready"); })
+  import("./personagem.js").then(m => m.create(stage, h.look, lite)).then(g => { girl = g; fit(); new ResizeObserver(fit).observe(stage); stage.classList.add("ready"); })
     .catch(e => { console.warn("Personagem 3D:", e.message); $("girlfail").hidden = false; });
 }
 
@@ -192,11 +193,12 @@ function pace(ms) {
   if (ms > 400) { took = count = 0; return; }   // a janela estava escondida
   took += ms;
   if (++count < 45) return;
-  if (took / count > 42 && ease > .5) { ease = Math.max(.5, ease * .75); fit(); }
+  if (took / count > (lite ? 60 : 42) && ease > .5) { ease = Math.max(.5, ease * .75); fit(); }
   took = count = 0;
 }
 function frame(t) {
   requestAnimationFrame(frame);
+  if (lite && t - prev < 36) return;            // até uns 25 quadros por segundo
   if ((mood === "sleep" || mood === "off" || mood === "mute" || mood === "game") && (skip = (skip + 1) % (mood === "sleep" ? 2 : 3))) return;   // parada, gasta um terço
   if (girl && mood !== "sleep" && mood !== "off" && mood !== "mute" && mood !== "game") pace(t - prev);
   const dt = Math.min(.05, (t - prev) / 1000); prev = t; odd = !odd; paint.fillStyle = getComputedStyle(body).getPropertyValue("--acc").trim() || color; color = tone(); draw(t, dt); if (ease > .6 || odd) dots(t, ease > .6 ? dt : dt * 2);

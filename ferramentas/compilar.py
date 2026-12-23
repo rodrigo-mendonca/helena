@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conferir_publicacao as check
 
 ROOT = check.ROOT
-DEV = ("programa/", ".signpath/", "testes/", "ferramentas/", ".git", "CONTRIBUTING.md", "docs/tela.jpg")      # não vai para a instalação
+DEV = ("programa/", ".signpath/", "testes/", "ferramentas/", "android/", ".git", "CONTRIBUTING.md", "docs/tela.jpg")      # não vai para a instalação
 CSC = Path(os.environ.get("WINDIR", "C:/Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 USES = ("System.Core", "System.Drawing", "System.Windows.Forms", "System.Web.Extensions", "System.IO.Compression", "System.IO.Compression.FileSystem", "Microsoft.CSharp")
 

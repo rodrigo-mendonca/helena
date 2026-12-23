@@ -297,8 +297,19 @@ function bubble(vrm, face) {
   }};
 }
 
-export async function create(canvas, want = {}) {
-  const gl = new T.WebGLRenderer({canvas, alpha: true, antialias: true, powerPreference: "low-power"});
+// Aparelho com pouca memória (Echo Show, Raspberry): texturas menores, antes de irem para a placa.
+function slim(scene, max) {
+  const done = new Set();
+  scene.traverse(o => { for (const m of [o.material].flat()) if (m) for (const t of Object.values(m)) {
+    const i = t?.isTexture && !done.has(t.source) && t.image, big = i ? Math.max(i.width, i.height) : 0;
+    if (!(big > max) || i.data) continue;
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(i.width * max / big)); c.height = Math.max(1, Math.round(i.height * max / big));
+    c.getContext("2d").drawImage(i, 0, 0, c.width, c.height); i.close?.(); t.source.data = c; t.needsUpdate = true; done.add(t.source);
+  } });
+}
+
+export async function create(canvas, want = {}, lite = false) {
+  const gl = new T.WebGLRenderer({canvas, alpha: true, antialias: !lite, powerPreference: "low-power"});
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(20, 1, .1, 20), loader = new T.GLTFLoader();
   loader.register(p => new T.VRMLoaderPlugin(p));
   const vrm = (await loader.loadAsync(/^[^/\\]+\.vrm$/i.test(want.arquivo || "") ? encodeURI(want.arquivo) : "helena.vrm")).userData.vrm;
@@ -575,6 +586,7 @@ export async function create(canvas, want = {}) {
   if (ey) { vrm.scene.updateMatrixWorld(true); const e = ey.getWorldPosition(V()); vrm.scene.traverse(o => { if (o.isMesh && /Face_00_SKIN/.test([o.material].flat()[0].name)) for (let i = 0, P = o.geometry.attributes.position; i < P.count; i++) { o.getVertexPosition(i, v); o.localToWorld(v); if (Math.abs(v.x - home.x) < .02 && v.y < e.y - .012 && v.y > e.y - .055 && (!nose || v.z > nose.z)) nose = v.clone(); } }); }
   gl.localClippingEnabled = true; hat = santa(scene, vrm.humanoid.getRawBoneNode("head"), hairdo ? [hairdo.vrm.scene] : [vrm.scene]); 
   const snot = nose ? bubble(vrm, nose) : null;
+  if (lite) slim(scene, 512);
   for (let i = 0; i < 40; i++) draw(i * 16, .033, {mood: "off", voice: 0, mic: 0, color: "#8b94b8"});   // assenta o cabelo antes de aparecer
   return {resize, draw, info: () => gl.info};
 }
