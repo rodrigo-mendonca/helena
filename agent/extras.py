@@ -2,7 +2,7 @@
 import json, re, threading, time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from datetime import datetime, timedelta
-from .common import CFG, ROOT, norm, save_json
+from .common import CFG, ROOT, log, norm, save_json
 from .compromissos import Agenda
 from .fila import Own
 from .pc import S, fn
@@ -11,7 +11,7 @@ FILE = ROOT / "dados/agenda.json"
 N = {"type": "number"}
 act = lambda *a: {"type": "string", "enum": list(a)}
 TOOLS = [
-    fn("ag_search", "Pesquisa na internet e devolve trechos para você responder falando. Use para notícias, preços, "
+    fn("ag_search", "Pesquisa na internet, lê as melhores páginas e devolve trechos para você responder falando. Use para notícias, preços, "
        "placares, clima, fatos recentes ou quando não tiver certeza.", ["query"], query=S),
     fn("ag_reminder", "Timers, lembretes e rotinas agendadas. Na hora, você chama a pessoa pelo nome e fala do assunto. set: use minutes "
        "(daqui a X minutos) OU at: AAAA-MM-DDTHH:MM, ou só HH:MM para a próxima vez. repeat sempre junto de at. text: o assunto, sem o horário, vazio para timer simples. "
@@ -87,6 +87,11 @@ class Extras(Agenda):
         return self.page(person, place, message)
 
     def ag_search(self, query):
+        from . import pesquisa
+        try:
+            return pesquisa.search(query)
+        except Exception as e:                 # sem o MCP (instalação antiga), vai direto aos buscadores
+            log("  [pesquisa pelo MCP falhou]", str(e)[:120])
         from ddgs import DDGS
         r = self._search(DDGS, query)
         if not r:
@@ -99,7 +104,7 @@ class Extras(Agenda):
         # Ao mesmo tempo: qualquer buscador pode falhar ou demorar; vale o primeiro que responder.
         pool = ThreadPoolExecutor(4)
         try:
-            for f in as_completed([pool.submit(one, b) for b in ("bing", "google", "yahoo", "duckduckgo")], timeout=8):
+            for f in as_completed([pool.submit(one, b) for b in ("yahoo", "startpage", "brave")], timeout=8):
                 if not f.exception() and f.result():
                     return f.result()
         except TimeoutError:

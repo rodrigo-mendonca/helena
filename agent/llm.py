@@ -1,4 +1,4 @@
-import json, re, time
+import json, re, threading, time
 from .cerebro import make
 from .common import CFG, NOME, NeedConfirm, norm
 from .fila import Line
@@ -268,7 +268,13 @@ class LLM:
                     if any(d[0] == "ag_search" for d in done) and name not in READ:
                         raise RuntimeError("Depois de ler a internet não executo ações no mesmo pedido. Só responda.")
                     target = self.pc if name.startswith("pc_") else self.extras if name.startswith("ag_") else self.ha
-                    ok, out = target.call(name, args)
+                    slow = threading.Timer(8, lambda: cancelled() or say("Ainda estou pesquisando."))
+                    if name == "ag_search":
+                        slow.start()
+                    try:
+                        ok, out = target.call(name, args)
+                    finally:
+                        slow.cancel()
                 except NeedConfirm:
                     self.remember(text, "Preciso da sua confirmação.", done)
                     raise

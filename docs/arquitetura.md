@@ -26,7 +26,8 @@ As permissões e confirmações ficam no código (`agent/access.py`, `agent/ha.p
 | `agent/agenda.py` | entende "toda sexta às seis me lembra..." sem o LLM |
 | `agent/calling.py` | chama a pessoa na hora do lembrete e espera a resposta |
 | `agent/compromissos.py` | agenda de cada pessoa e da casa |
-| `agent/extras.py` | pesquisa, lembretes, avisos, memória e rotinas |
+| `agent/pesquisa.py` | pesquisa na internet, pelo servidor MCP do `ddgs` |
+| `agent/extras.py` | lembretes, avisos, memória e rotinas |
 | `agent/audio.py` | microfone, eco, Whisper e voz |
 | `agent/system.py` | ícone, início automático, jogos e recuperação de quedas |
 | `agent/deskdive.py` | visão da tela e clique visual pelo DeskDive (pergunte "está com acesso ao DeskDive?" para ela testar) |

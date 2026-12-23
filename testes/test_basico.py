@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-from agent import audio, cerebro, compromissos, configurar, extras, interfone
+from agent import audio, cerebro, compromissos, configurar, extras, interfone, pesquisa
 from agent.common import merge, norm
 from agent.fila import Line, Own
 from agent.people import parse_name
@@ -336,6 +336,28 @@ class Fila(unittest.TestCase):
         t.start()
         t.join()
         self.assertEqual((seen, x.who, x.trace), ([(None, [])], "Ana", [1]))
+
+
+class Pesquisa(unittest.TestCase):
+    def test_nao_abre_aparelho_da_casa(self):
+        for u in ("http://127.0.0.1:8123", "http://[::1]/", "file:///c:/x", "", "http://" + ".".join(("10", "0", "0", "2"))):
+            self.assertFalse(pesquisa.public(u), u)
+
+    def test_data_da_noticia(self):
+        now = pesquisa.datetime(2026, 5, 20, 15, 30, tzinfo=pesquisa.timezone.utc)
+        self.assertEqual(pesquisa.dated({"date": "2026-05-19T12:10:00+00:00"}, now), "19/05")
+        self.assertEqual(pesquisa.dated({"date": "2026-05-04T15:30:00+00:00"}, now), "última semana")   # "há 16 horas" lido como 16 dias
+        self.assertEqual(pesquisa.dated({}, now), "última semana")
+
+    def test_fica_so_o_que_interessa(self):
+        page = """[Início][1] [Dólar][2] [Bolsa][3] [Dólar turismo][4] [Assine][5]
+
+O dólar fechou em alta nesta terça, cotado a R$ 5,10, segundo o Banco Central.
+
+Receita de bolo de cenoura com cobertura de chocolate para o lanche da tarde.
+
+[1]: https://exemplo.com/dolar"""
+        self.assertEqual(pesquisa.best("cotação do dólar hoje", page, 900), "O dólar fechou em alta nesta terça, cotado a R$ 5,10, segundo o Banco Central.")
 
 
 class Eco(unittest.TestCase):

@@ -65,6 +65,9 @@ silencio = ["23:00", "07:00"]
 avisar_antes = 30       # minutos antes de cada compromisso
 sem_horario = "08:00"   # quando avisa os compromissos do dia que não têm hora
 
+[pesquisa]              # na internet, por um servidor MCP que roda neste PC (ddgs), sem chave nem conta
+segundos = 25           # o máximo que uma pesquisa pode levar; ela avisa que está pesquisando
+
 [jogos]
 automatico = true     # libera a placa de vídeo quando um jogo abre e volta quando ele fecha
 programas = []        # jogos fora da Steam, Epic, Xbox etc., ex.: ["MeuJogo.exe"]

@@ -610,13 +610,14 @@ def main():
     if not test:
         system.guard(agent)
     log("Carregando o modelo (a primeira vez de todas leva alguns minutos)...")
-    from . import ollama, preparar
+    from . import ollama, pesquisa, preparar
     from .audio import warm_stt
     if preparar.BRAIN and not preparar.DOCKER:
         ollama.ensure()
     warm_stt()
     try:
         agent.llm.warm()
+        threading.Thread(target=pesquisa.server.ready, daemon=True).start()   # a primeira pesquisa não espera o MCP abrir
     except Exception as e:
         log("O modelo ainda não respondeu:", repr(e)[:200])
     log(f"Carregado em {time.time() - t:.1f}s: {len(agent.ha.entities)} dispositivos, {len(agent.pc.apps)} programas.")
