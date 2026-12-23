@@ -186,6 +186,8 @@ class Agent(Calling, Identity):
             self.speaker.engine.close()
         os._exit(0)
 
+    notice = threading.Timer(0, print)         # aviso de demora do pedido em andamento
+
     def handle(self, text, t0=None, called=False, voice=False):
         """called: a pessoa disse o nome, então pode ser um pedido novo.
         voice: assinatura da voz (None se curta demais); False em comandos por texto."""
@@ -194,10 +196,13 @@ class Agent(Calling, Identity):
             with self.turn_lock:
                 self.extras.person, self.extras.room = self.person, self.room
                 self.main.serving = self       # a tela que mostra o que está sendo feito
+                self.speaker.work(True)
                 try:
                     return self._handle(text, t0, called, voice)
                 finally:
                     self.main.serving = None
+                    self.notice.cancel()
+                    self.speaker.work(False)
                     self.pc.free()
         finally:
             self.busy = False
@@ -221,6 +226,12 @@ class Agent(Calling, Identity):
                 log("  <", s)
                 said.append(s)
                 self.speaker.say(s)
+        # Passou de 3 s sem dizer nada: avisa que está cuidando do pedido.
+        busy = "Só um instante, estou olhando a câmera." if re.search(r"\b(?:foto|camera|imagem)\b", norm(text)) else "Só um instante, estou verificando."
+        self.notice.cancel()
+        self.notice = threading.Timer(3, lambda: said or say(busy))
+        self.notice.daemon = True
+        self.notice.start()
         named, text = split_name(text)
         called = called or named
         # O Whisper às vezes escreve "vinte e dois" como "20 e 2".
@@ -524,7 +535,7 @@ class Agent(Calling, Identity):
     def _reset_audio(self, sd):
         """Faz o PortAudio enxergar os dispositivos de agora. Nunca no meio de uma fala dela."""
         with self.speaker.cv:
-            if not self.speaker.now:
+            if not self.speaker.now and not self.speaker.ticking:
                 sd._terminate()
                 sd._initialize()
 

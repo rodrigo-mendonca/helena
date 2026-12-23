@@ -31,6 +31,7 @@ omni = "k2-fsa/OmniVoice"   # licença: só uso pessoal, não comercial
 passos = 32           # OmniVoice: 32 = melhor som; 20 = responde 0,3 s mais rápido
 voz = "paulista"      # arquivos em voices: paulista, capital (São Paulo), conversa ou brasileira
 qwen = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"   # o 1.7B satura 16 GB junto do LLM e deixa tudo lento
+som_de_espera = true  # um som baixinho enquanto ela trabalha em algo demorado
 piper = "models/piper/pt_BR-helena-medium.onnx"   # reserva e modo jogo
 
 [audio]

@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-from agent import audio, cerebro, compromissos, configurar, extras, interfone, pesquisa
+from agent import audio, cerebro, compromissos, configurar, extras, interfone, llm, pesquisa
 from agent.common import merge, norm
 from agent.fila import Line, Own
 from agent.people import parse_name
@@ -336,6 +336,72 @@ class Fila(unittest.TestCase):
         t.start()
         t.join()
         self.assertEqual((seen, x.who, x.trace), ([(None, [])], "Ana", [1]))
+
+
+class Consulta(unittest.TestCase):
+    def test_estado_da_casa_exige_consulta(self):
+        look = lambda s: bool(llm.HOUSE.search(norm(s)) or llm.SCENE.search(norm(s)))
+        for s in ("Quais portas da casa estão abertas agora?", "A luz da cozinha está acesa?", "Tem alguma janela aberta?", "Qual a temperatura da sala?",
+                  "Eu quero que você me descreva o que está na imagem.", "O que você está vendo na câmera da sala?", "Tem alguém na câmera do portão?"):
+            self.assertTrue(look(s), s)
+        for s in ("Me fala uma curiosidade sobre o mar.", "Qual a temperatura do Sol?", "Quem foi Santos Dumont?", "Obrigado.", "Que horas são?"):
+            self.assertFalse(look(s), s)
+
+
+class Espera(unittest.TestCase):
+    class Voice:
+        rate, whole = 24000, True
+
+        def __init__(self, delay):
+            self.delay = delay
+
+        def stream(self, text):
+            time.sleep(self.delay)
+            yield b"\x10\x00" * 2400
+
+    def speaker(self, delay=0.0):
+        got = []
+
+        class Out:
+            def write(self, b):
+                got.append((time.time(), b[:2] == b"\x10\x00"))     # (quando, é voz?)
+                time.sleep(len(b) / 48000)
+            stop = close = abort = lambda self: None
+        with mock.patch.object(audio, "WAIT_SOUND", 0.3):
+            s = audio.Speaker(mute=True, engine=self.Voice(delay))
+        s.open_out, s.mute = lambda rate: Out(), False
+        return s, got
+
+    def test_som_enquanto_trabalha(self):
+        with mock.patch.object(audio, "WAIT_SOUND", 0.3):
+            s, got = self.speaker()
+            start = time.time()
+            s.work(True)
+            time.sleep(0.7)
+            s.say("Pronto.")
+            s.work(False)
+            s.wait()
+            time.sleep(0.4)
+        self.assertGreater(got[0][0] - start, 0.25)
+        self.assertFalse(got[0][1])                                # primeiro o som, depois a voz
+        first = next(i for i, x in enumerate(got) if x[1])
+        self.assertTrue(all(x[1] for x in got[first + 1:]))        # começou a falar: o som parou, e não volta depois
+
+    def test_resposta_rapida_nao_tem_som(self):
+        with mock.patch.object(audio, "WAIT_SOUND", 0.3):
+            s, got = self.speaker()
+            s.work(True)
+            s.say("Pronto.")
+            s.work(False)
+            s.wait()
+            time.sleep(0.5)
+        self.assertTrue(got and all(x[1] for x in got))
+
+    def test_texto_longo_sai_frase_a_frase(self):
+        s, _ = self.speaker()
+        s.set_hold(True)
+        s.say("A imagem mostra uma rua com carros estacionados ao lado, às 10.30 da manhã. Há também uma cerca de metal. O céu está nublado.")
+        self.assertEqual(len(s.todo), 3)
 
 
 class Pesquisa(unittest.TestCase):

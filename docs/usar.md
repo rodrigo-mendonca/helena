@@ -19,7 +19,7 @@ Os exemplos usam o nome Helena; o seu pode ser outro.
 - Rotina agendada: "Todo dia útil às sete e meia acende a luz do quarto e me fala a previsão do tempo". Os comandos rodam depois que você responde.
 - "Me avisa quando a temperatura da sala passar de 28 graus".
 - "Cria uma rotina chamada cinema que apaga a luz do escritório e fecha a persiana da sala"; depois, "ativa a rotina cinema".
-- "Qual a cotação do dólar?", "Vai chover amanhã em Curitiba?": pesquisa na internet; o texto da pesquisa sai deste PC. Ela avisa que está pesquisando, consulta vários buscadores e lê até três páginas. O tempo máximo fica em `[pesquisa]`, no `config.toml`.
+- "Qual a cotação do dólar?", "Vai chover amanhã em Curitiba?": pesquisa na internet; o texto da pesquisa sai deste PC. Ela avisa que está pesquisando (se qualquer pedido demorar, toca um som baixinho e avisa; para tirar o som, `som_de_espera = false` em `[voz]`), consulta vários buscadores e lê até três páginas. O tempo máximo fica em `[pesquisa]`, no `config.toml`.
 
 ## Agenda de cada pessoa
 Ela sabe de quem é a agenda pela voz. Cada um só ouve e muda a própria; nem o administrador ouve a dos outros.

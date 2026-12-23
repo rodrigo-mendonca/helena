@@ -3,7 +3,7 @@ from collections import deque
 import numpy as np
 import sounddevice as sd
 from rapidfuzz import fuzz
-from .common import CFG, ROOT, norm
+from .common import CFG, ROOT, debug, norm
 from .fila import Line
 from .escuta import transcribe, warm_stt
 
@@ -307,6 +307,19 @@ class Take:
             yield x
 
 
+WAIT_SOUND = 1.6         # segundos de silêncio até o som de espera; uma resposta comum começa antes
+
+
+def waiting_sound(rate=24000):
+    """Duas notas baixinhas, como gotas: "estou trabalhando nisso"."""
+    t = np.arange(int(rate * 0.5)) / rate
+    x = np.zeros(len(t))
+    for start, freq in ((0, 587.3), (0.16, 880.0)):
+        u = np.maximum(t - start, 0)
+        x += np.sin(2 * np.pi * freq * u) * np.minimum(u / 0.012, 1) * np.exp(-u * 13)
+    return (x * 0.075 * 32767 * np.minimum((t[-1] - t) / 0.03, 1)).astype(np.int16).tobytes()
+
+
 class Speaker:
     """Fala frase a frase. cut() cala na hora; resume() retoma se foi alarme falso;
     hold segura o início de novas frases enquanto a pessoa fala."""
@@ -328,7 +341,65 @@ class Speaker:
         self.dev = None if mute else device(CFG["audio"]["saida"], "output")
         for _ in self.engine.stream("Pronto.") if engine is None else ():
             pass
+        self.working, self.sounding, self.ticking = False, False, False   # atendendo um pedido; voz saindo; som de espera aberto
+        self.since = time.time()              # desde quando a pessoa espera em silêncio
         threading.Thread(target=self._loop, daemon=True).start()
+        if CFG["voz"].get("som_de_espera", True):
+            threading.Thread(target=self._wait_loop, daemon=True).start()
+
+    def work(self, on):
+        """Um pedido começou ou acabou de ser atendido."""
+        with self.cv:
+            self.working, self.since = on, time.time() if on else self.since
+            self.cv.notify_all()
+
+    def silent(self):
+        """A pessoa está esperando e nada toca: o pedido ainda roda ou a voz ainda está sendo gerada."""
+        return (self.working or self.now or self.todo) and not (self.sounding or self.hold or self.mute)
+
+    def _wait_loop(self):
+        sound, rate, step = waiting_sound(), 24000, 24000 // 50 * 2
+        while True:
+            with self.cv:
+                self.cv.wait_for(lambda: self.silent())
+                left = self.since + WAIT_SOUND - time.time()
+                if left > 0:
+                    self.cv.wait(left)
+                    continue
+                gen, out = self.gen, None
+                self.ticking = True            # com o som aberto, ninguém reinicia o PortAudio
+            try:
+                out = self.open_out(rate)
+                while self.silent() and gen == self.gen:
+                    for i in range(0, len(sound), step):
+                        if not self.silent() or gen != self.gen:
+                            break
+                        x = np.frombuffer(sound[i:i + step], np.int16).astype(np.float32)
+                        self.heard(x, rate)
+                        out.write(sound[i:i + step])
+                    with self.cv:
+                        self.cv.wait_for(lambda: not self.silent() or gen != self.gen, 1.3)
+            except Exception as e:             # sem caixa de som: a espera fica muda, mas o pedido segue
+                debug("som de espera:", repr(e))
+                time.sleep(2)
+            finally:
+                if out is not None:
+                    try:
+                        out.stop()
+                        out.close()
+                    except Exception:
+                        pass
+                with self.cv:
+                    self.ticking, self.since = False, time.time()
+
+    def heard(self, x, rate):
+        """Anota o que está tocando, para o microfone não confundir com uma pessoa."""
+        k = max(1, round(len(x) * RATE / rate))
+        y = np.interp(np.linspace(0, len(x) - 1, k), np.arange(len(x)), x)
+        self.ref = np.concatenate([self.ref[k:], y]).astype(np.float32)
+        self.until = time.time() + self.tail
+        if self.echo:
+            self.echo.played(y)
 
     def light(self, on):
         """Modo jogo: troca para a voz leve e devolve a memória da GPU."""
@@ -360,8 +431,12 @@ class Speaker:
                 main.fell, main.falls = time.time(), main.falls + 1
 
     def say(self, text):
+        # A voz é gerada frase a frase: num texto longo, a primeira já toca enquanto as outras são feitas.
+        parts = re.split(r"(?<=[.!?…])\s+(?=[A-ZÀ-Ú])", text) if len(text) > 90 else [text]
         with self.cv:
-            self.todo.append(text)
+            if not (self.working or self.now or self.todo):
+                self.since = time.time()
+            self.todo.extend(parts)
             self.cv.notify_all()
 
     def cut(self):
@@ -448,7 +523,9 @@ class Speaker:
                 if not pcm:
                     continue
                 if not told:
-                    told = True
+                    told = self.sounding = True
+                    with self.cv:
+                        self.cv.notify_all()   # o som de espera para antes de a voz começar
                     if self.on_sentence:
                         self.on_sentence(text)
                 if self.on_first:
@@ -476,15 +553,11 @@ class Speaker:
                         x = x * np.linspace(vol, goal, len(x))
                         b, vol = x.astype(np.int16).tobytes(), goal
                     self.level = min(1.0, float(np.sqrt(np.mean(x * x))) / 6000)
-                    k = max(1, round(len(x) * RATE / take.rate))
-                    y = np.interp(np.linspace(0, len(x) - 1, k), np.arange(len(x)), x)
-                    self.ref = np.concatenate([self.ref[k:], y]).astype(np.float32)
-                    self.until = time.time() + self.tail
-                    if self.echo:
-                        self.echo.played(y)
+                    self.heard(x, take.rate)
                     out.write(b)
         finally:
             take.dead = True
+            self.sounding, self.since = False, time.time()
             if self.early and gen != self.gen:
                 self.early.dead, self.early = True, None
             if out is not None:

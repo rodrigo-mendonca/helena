@@ -19,6 +19,12 @@ ABLE = re.compile(r"^(?:helena )?(?:voce )?(?:consegue|sabe|e capaz|tem como|tem
 PROMISE = re.compile(r"\b(?:vou|deixa eu) (?!explicar|resumir|contar|dizer|ser|ficar|estar|adorar)(?:de novo )?\w+(?:ar|er|ir|or)\b|^(?:tirando|buscando|abrindo|mandando|pedindo|colocando|verificando|chamando)\b")   # só vale se depois ela fizer
 # O que muda a cada instante: nunca responde de memória, olha de novo.
 FRESH = re.compile(r"\b(?:vendo|ve|ver|olha|aparece\w*|mostra\w*|tem|esta) .*\b(?:tela|janela)\b|\b(?:essa|esta) (?:janela|tela)\b")
+# Como a casa está agora e o que uma câmera mostra: sem consultar, o modelo inventa.
+_THING = r"(?:portas?|janelas?|luz(?:es)?|lampadas?|portao|portoes|persianas?|cortinas?|ar(?:es)? condicionados?|tv|televis\w+|tomadas?|aspirador\w*|garagem)"
+_STATE = r"(?:abert[ao]s?|fechad[ao]s?|(?:des)?trancad[ao]s?|(?:des)?ligad[ao]s?|aces[ao]s?|apagad[ao]s?)"
+HOUSE = re.compile(rf"\b{_THING}\b.*\b{_STATE}\b|\b{_STATE}\b.*\b{_THING}\b|\b(?:temperatura|umidade|quantos graus)\b.*\b(?:[nd]?[ao]s? (?:sala|quarto|escritorio|cozinha|casa)|aqui)\b")
+SCENE = re.compile(r"\b(?:descrev\w+|o que|quem|tem alguem|aparece\w*|vendo)\b.*\b(?:imagem|cameras?|foto)\b|\b(?:imagem|cameras?|foto)\b.*\b(?:descrev\w+|o que (?:tem|ha|aparece|voce)|tem alguem)\b")
+LOOK = "[sistema] Você respondeu sem consultar, então pode estar errado. Chame agora homeassistant__GetLiveContext para o estado da casa, ou script__camera_tirar_foto para saber o que uma câmera mostra, e responda só com o que vier."
 ANSWER = "[sistema] A pessoa acabou de responder à sua pergunta; ela não se despediu. Continue o pedido com essa resposta e chame a ferramenta."
 QUESTION = "[sistema] A pessoa fez uma pergunta; ela não se despediu. Responda agora, em até duas frases."
 DISMISS = re.compile(r"\b(?:nao|nada|chega|obrigad\w*|valeu|so isso|era isso|deixa|esquece|falou|dispensad\w*|descans\w*|dormir|encerr\w*|termin\w*|finaliz\w*|tudo bem|ta bom)\b")
@@ -167,6 +173,12 @@ class LLM:
         spoken, done, held, ignored, nudged = [], [], [], [], 0
         need_tool = is_command(text) or bool(FRESH.search(norm(text)) or TELL.search(norm(text)) or
                                                MORE.search(norm(text)) and self.hist and any(m.get("tool_calls") for m in self.hist[-1]))
+        state = not ABLE.search(norm(text)) and bool(HOUSE.search(norm(text)) or SCENE.search(norm(text)))
+        scene = state and bool(SCENE.search(norm(text)))
+        # Abrir a câmera na tela não conta para ela o que aparece: só a foto conta.
+        missing = lambda: not done or scene and not any(d[0].endswith("camera_tirar_foto") or d[0].startswith("pc_") for d in done)
+        look = state and not is_command(text)
+        need_tool = need_tool or state
         failed = False
         # Uma pergunta não é despedida, mesmo que o modelo ache.
         asking = "?" in text and not leaving and not DISMISS.search(norm(text))
@@ -198,7 +210,7 @@ class LLM:
                 ignored.append(s)
             elif s and leaving and not done:
                 held.append(s)
-            elif s and (need_tool and not done or PROMISE.search(norm(s)) and not worked() or CLAIM.search(norm(s)) and not any(d[0] not in READ for d in done)):
+            elif s and (need_tool and missing() or PROMISE.search(norm(s)) and not worked() or CLAIM.search(norm(s)) and not any(d[0] not in READ for d in done)):
                 held.append(s)
             elif s:
                 spoken.append(s)
@@ -239,12 +251,12 @@ class LLM:
                 if leaving and held and not done and not held[-1].endswith("?") and not need_tool:
                     self.ended = True   # despedida sem nenhum pedido junto
                 if held and not self.ended:
-                    if nudged < 2 and not held[-1].endswith("?"):
+                    if nudged < 2 and (look and missing() or not held[-1].endswith("?")):
                         nudged += 1
                         log(f"  [sem ferramenta, insistindo] {' '.join(held)!r}")
                         held.clear()
                         if nudged == 1:
-                            msgs += [{"role": "assistant", "content": content}, {"role": "user", "content": ANSWER if answering else QUESTION if asking and not need_tool else NUDGE}]
+                            msgs += [{"role": "assistant", "content": content}, {"role": "user", "content": LOOK if look else ANSWER if answering else QUESTION if asking and not need_tool else NUDGE}]
                         else:                  # a conversa anterior atrapalhou: tenta só com o que a pessoa disse
                             before = " | ".join(t[0]["content"] for t in self.hist[-3:])
                             msgs = [msgs[0], {"role": "user", "content": self.context() + (f"[falas anteriores da pessoa: {before}]\n" if before else "") + text + "\n" + AGAIN}]

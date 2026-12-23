@@ -2,6 +2,7 @@
 import re, time
 from rapidfuzz import fuzz, process
 from .common import CFG, NOME, norm
+from .llm import ABLE, SCENE
 
 ON, OFF = r"(?:liga|ligar|ligue|acende|acender|acenda)", r"(?:desliga|desligar|desligue|apaga|apagar|apague)"
 OPEN, CLOSE = r"(?:abre|abrir|abra)", r"(?:fecha|fechar|feche)"
@@ -80,16 +81,28 @@ class Fast:
         """"Mostra a câmera da rua": ao vivo no chat. "Foto da câmera da rua": foto no chat, e conta o que aparece."""
         if self.ha.on_live and re.fullmatch(r"(?:pode )?(?:fecha\w*|para|pare|tira|desliga\w*|encerra) (?:de mostrar )?(?:a |as |essa )?(?:cameras?|imagem)(?: .+)?", t):
             return lambda: self.ha.on_live(None) or "Fechei a câmera."
+        cams = self.ha.options("script__camera_tirar_foto", "camera")
+        said = [c for c in cams if f" {norm(c)} " in f" {t} "]
+        # "O que você está vendo na câmera?": olha de verdade. Sem dizer qual, vale a que acabou de aparecer.
+        if SCENE.search(t) and not ABLE.search(t) and not re.search(r"\btela\b", t):
+            if not said and time.time() - self.shown[1] < 300:
+                said = [self.shown[0]]
+            return self._photo(said[0]) if len(said) == 1 else None
         if not re.search(r"\b(?:cameras?|foto)\b", t) or not re.search(r"\b(?:mostr\w*|ve|ver|foto|abr\w*|olha\w*|tira\w*|como esta)\b", t) or " e " in t:
             return None
-        said = [c for c in self.ha.options("script__camera_tirar_foto", "camera") if f" {norm(c)} " in f" {t} "]
         if len(said) != 1:
             return None
         if "foto" not in t.split() and said[0] in self.ha.cams:
+            self.shown = said[0], time.time()
             return self._ha("camera__ao_vivo", {"camera": said[0]}, f"Tá aí, a câmera {said[0]} ao vivo.")
+        return self._photo(said[0])
 
+    shown = None, 0                            # (última câmera mostrada, quando)
+
+    def _photo(self, camera):
         def run():
-            ok, out = self.ha.call("script__camera_tirar_foto", {"camera": said[0]})
+            self.shown = camera, time.time()
+            ok, out = self.ha.call("script__camera_tirar_foto", {"camera": camera})
             return out.partition("O que aparece: ")[2].strip() or "A foto está na tela." if ok else "A câmera não respondeu."
         return run
 
