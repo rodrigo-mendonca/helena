@@ -4,8 +4,12 @@
 
 1. No Home Assistant: **Configurações > Dispositivos e serviços > Adicionar integração > Model Context Protocol Server**.
 2. **Configurações > Assistentes de voz > Expor**: marque só o que ela pode controlar. Dê nomes fáceis de falar.
-3. No seu perfil, em **Segurança**, crie um **token de longa duração**.
-4. No ícone perto do relógio, abra **Configurar de novo...** e informe o endereço e o token. O botão **Testar a conexão** confere na hora.
+3. No ícone perto do relógio da assistente, abra **Configurar de novo...** e informe o endereço da casa.
+4. Clique em **Entrar no Home Assistant**. O navegador abre a página da sua casa; entre com a sua conta e volte. A assistente nunca vê a senha.
+
+Prefere não usar o login? Crie um **token de longa duração** no seu perfil, em **Segurança**, e cole no campo. O botão **Testar a conexão** confere na hora.
+
+O login também cria um token desses, com o nome da assistente e deste PC. Para tirar o acesso, apague-o no seu perfil, em **Segurança**. Use uma conta que só alcance o que ela precisa.
 
 O que você expuser depois passa a valer no próximo chamado, sem reiniciar. O token dá acesso à casa inteira: fica só no `.env`.
 

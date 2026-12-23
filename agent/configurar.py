@@ -1,6 +1,6 @@
 """Retaguarda da janela de configuração do Helena.exe (programa/Configurador.cs). Só usa a biblioteca padrão: roda antes de instalar o resto.
 
-Uso: python -m agent.configurar estado | testar CEREBRO | casa | gravar   (respondem em JSON; casa e gravar leem JSON da entrada)
+Uso: python -m agent.configurar estado | testar CEREBRO | casa | entrar-casa | gravar   (respondem em JSON; os três últimos leem JSON da entrada)
      python -m agent.configurar instalar CEREBRO | entrar CEREBRO    (abertos em uma janela própria, para a pessoa acompanhar)"""
 import json, os, re, shutil, subprocess, sys, tomllib, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -140,6 +140,16 @@ def try_house(x):
     return {"ok": ok, "texto": why, "url": url}
 
 
+def enter_house(x):
+    from .entrar_casa import enter
+    url = ha_url(x.get("url", ""))
+    try:
+        token = enter(url.split("/api/")[0], x.get("nome") or "Helena")
+    except RuntimeError as e:
+        return {"ok": False, "entrou": False, "texto": str(e), "url": url}
+    return {**try_house({"url": url, "token": token}), "entrou": True, "token": token}
+
+
 def save(x):
     """x: as escolhas da janela. O que ela não mostra continua como estava."""
     cfg, env = current(), read_env()
@@ -173,7 +183,7 @@ def main(cmd, arg=""):
             sys.exit(1)
         return
     read = lambda: json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
-    out = {"estado": state, "testar": lambda: try_brain(arg), "casa": lambda: try_house(read()), "gravar": lambda: save(read())}[cmd]()
+    out = {"estado": state, "testar": lambda: try_brain(arg), "casa": lambda: try_house(read()), "entrar-casa": lambda: enter_house(read()), "gravar": lambda: save(read())}[cmd]()
     print("\n@" + json.dumps(out, ensure_ascii=False))         # a janela lê só a linha que começa com @
 
 
