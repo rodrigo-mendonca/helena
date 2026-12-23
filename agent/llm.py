@@ -20,6 +20,7 @@ PROMISE = re.compile(r"\b(?:vou|deixa eu) (?!explicar|resumir|contar|dizer|ser|f
 # O que muda a cada instante: nunca responde de memória, olha de novo.
 FRESH = re.compile(r"\b(?:vendo|ve|ver|olha|aparece\w*|mostra\w*|tem|esta) .*\b(?:tela|janela)\b|\b(?:essa|esta) (?:janela|tela)\b")
 ANSWER = "[sistema] A pessoa acabou de responder à sua pergunta; ela não se despediu. Continue o pedido com essa resposta e chame a ferramenta."
+QUESTION = "[sistema] A pessoa fez uma pergunta; ela não se despediu. Responda agora, em até duas frases."
 DISMISS = re.compile(r"\b(?:nao|nada|chega|obrigad\w*|valeu|so isso|era isso|deixa|esquece|falou|dispensad\w*|descans\w*|dormir|encerr\w*|termin\w*|finaliz\w*|tudo bem|ta bom)\b")
 AGAIN = "[sistema] Você só disse que ia fazer, e nada aconteceu. Chame agora a ferramenta que faz isso, sem escrever nada antes."
 FAREWELL = re.compile(r"\b(?:tchau\w*|ate (?:mais|logo|amanha|depois|a proxima)|vou (?:dormir|deitar|sair|nessa))\b")
@@ -167,6 +168,8 @@ class LLM:
         need_tool = is_command(text) or bool(FRESH.search(norm(text)) or TELL.search(norm(text)) or
                                                MORE.search(norm(text)) and self.hist and any(m.get("tool_calls") for m in self.hist[-1]))
         failed = False
+        # Uma pergunta não é despedida, mesmo que o modelo ache.
+        asking = "?" in text and not leaving and not DISMISS.search(norm(text))
         # Resposta curta a uma pergunta dela ("do escritório") nunca é despedida.
         answering = bool(self.hist and self.hist[-1][-1]["content"].rstrip().endswith("?") and not leaving and not DISMISS.search(norm(text)))
         if answering:
@@ -183,6 +186,8 @@ class LLM:
             elif norm(s) == "encerrar":
                 if (spoken or done) and not leaving:
                     log("  [ignorei um ENCERRAR depois da resposta]")   # o modelo às vezes acrescenta isto
+                elif asking:
+                    held.append(s)
                 elif OTHER_TARGET.search(norm(text)) or need_tool and not leaving and not re.search(r"\b(?:se|te) deslig", norm(text)):
                     held.append(s)
                 else:
@@ -239,7 +244,7 @@ class LLM:
                         log(f"  [sem ferramenta, insistindo] {' '.join(held)!r}")
                         held.clear()
                         if nudged == 1:
-                            msgs += [{"role": "assistant", "content": content}, {"role": "user", "content": ANSWER if answering else NUDGE}]
+                            msgs += [{"role": "assistant", "content": content}, {"role": "user", "content": ANSWER if answering else QUESTION if asking and not need_tool else NUDGE}]
                         else:                  # a conversa anterior atrapalhou: tenta só com o que a pessoa disse
                             before = " | ".join(t[0]["content"] for t in self.hist[-3:])
                             msgs = [msgs[0], {"role": "user", "content": self.context() + (f"[falas anteriores da pessoa: {before}]\n" if before else "") + text + "\n" + AGAIN}]
