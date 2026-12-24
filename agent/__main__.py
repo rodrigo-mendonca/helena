@@ -17,6 +17,7 @@ STOP = {"para", "pare", "cancela", "silencio", "chega", "nada", "deixa", "para d
 
 
 # "Obrigado" sozinho encerra. Com um pedido junto ("obrigado, agora apaga a luz"), não.
+HELLO = ("Oi{}, que bom te ouvir! Em que eu posso ajudar?", "Oi{}! Pode falar, tô te ouvindo.", "Oi{}, tudo bem? O que você precisa?")
 THANKS = re.compile(r"(?:(?:ah|ok|okay|ta|ta bom|ta bem|ta certo|esta bem|esta bom|certo|beleza|perfeito|otimo|legal|entendi|tudo bem|isso|so isso|era isso|era so isso|nao|muito|muitissimo|entao|valeu) )*"
                     r"(?:(?:muito )?(?:obrigad[oa]|brigad[oa]|agradecid[oa])|valeu)(?: (?:mesmo|viu|demais|por enquanto|por tudo|pela ajuda|ta|tchau|valeu|muito obrigad[oa]))*")
 
@@ -240,12 +241,12 @@ class Agent(Routines, Calling, Identity):
                     s = f"{s[:-1]}, {self.person}."
                 self.greet = False
                 if s in ("Pronto.", "Feito."):  # sempre a mesma palavra soa como máquina
-                    s = random.choice(("Pronto.", "Feito.", "Prontinho.", "Tá feito.", "Pronto, feito."))
+                    s = random.choice(("Prontinho.", "Pronto, tá feito.", "Claro, já fiz.", "Tá bom, feito.", "Prontinho, tudo certo."))
                 log("  <", s)
                 said.append(s)
                 self.speaker.say(s)
         # Passou de 3 s sem dizer nada: avisa que está cuidando do pedido.
-        busy = "Só um instante, estou olhando a câmera." if re.search(r"\b(?:foto|camera|imagem)\b", norm(text)) else "Só um instante, estou verificando."
+        busy = "Só um instantinho, estou olhando a câmera." if re.search(r"\b(?:foto|camera|imagem)\b", norm(text)) else "Só um instantinho, já estou vendo pra você."
         self.notice.cancel()
         self.notice = threading.Timer(3, lambda: said or say(busy))
         self.notice.daemon = True
@@ -277,7 +278,7 @@ class Agent(Routines, Calling, Identity):
                 return said
             if not n and called:               # só "Helena"
                 party = self.person and self.birthday_of(self.person)
-                say(f"Feliz aniversário, {self.person}! Em que posso ajudar?" if party else f"Oi, {self.person}, em que posso ajudar?" if self.person else "Oi, em que posso ajudar?")
+                say(f"Feliz aniversário, {self.person}! Em que eu posso te ajudar?" if party else random.choice(HELLO).format(f", {self.person}" if self.person else ""))
                 self.greet = False
                 return said
             if not self.pending and not self.about_a_routine(text):     # o corretor trocava "rotina" por "cortina"
@@ -308,7 +309,7 @@ class Agent(Routines, Calling, Identity):
                     return said
                 if time.time() < until and not called:   # nunca trata a resposta como um novo comando
                     self.pending = (run, until)
-                    say("Não entendi. Diga confirmo ou não.")
+                    say("Desculpa, não entendi. É só dizer confirmo ou não.")
                     return said
             if not n or n in STOP:
                 return said
@@ -530,7 +531,7 @@ class Agent(Routines, Calling, Identity):
                 except Exception as e:
                     log("Falha ao ouvir:", repr(e))
                     if self.active:
-                        self.speaker.say("Não consegui entender. O reconhecimento de voz falhou.")
+                        self.speaker.say("Desculpa, não consegui te entender. O reconhecimento de voz falhou.")
                 finally:
                     if not fresh and barged:
                         self.speaker.resume()  # tosse, ruído ou eco: continua de onde parou

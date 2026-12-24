@@ -17,7 +17,7 @@ def make():
     os.environ.setdefault("HF_HUB_OFFLINE", "1")    # o modelo já foi baixado; não consulta a internet
     import numpy as np
     import torch
-    name, ref, ref_text, steps = sys.argv[1:5]
+    name, ref, ref_text, steps, pace = sys.argv[1:6]
     try:
         from omnivoice import OmniVoice
         model = OmniVoice.from_pretrained(name, device_map="cuda:0", dtype=torch.float16)
@@ -30,7 +30,7 @@ def make():
 
     def gen(text):
         text = spoken(text)
-        x = np.asarray(model.generate(text=text, language="pt", voice_clone_prompt=voice, num_step=int(steps),
+        x = np.asarray(model.generate(text=text, language="pt", voice_clone_prompt=voice, num_step=int(steps), speed=float(pace),
                                       pad_duration=0.03, fade_duration=0.02)[0], np.float32).ravel()
         loud = np.flatnonzero(np.abs(x) > 0.015)
         if not len(loud):

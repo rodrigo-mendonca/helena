@@ -251,7 +251,7 @@ class OmniVoice(QwenVoice):
     module, whole = "omni_voice", True
 
     def model(self, V):
-        return [V.get("omni", "k2-fsa/OmniVoice")], [str(V.get("passos", 32))]
+        return [V.get("omni", "k2-fsa/OmniVoice")], [str(V.get("passos", 32)), str(V.get("ritmo", 1.0))]
 
 
 def make_voice():

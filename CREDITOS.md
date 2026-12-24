@@ -28,6 +28,7 @@ A voz natural usa os pesos do **OmniVoice, sob CC BY-NC: só uso não comercial*
 ## Vozes de `voices/`
 São gravações sintéticas, geradas a partir de leituras públicas.
 - `paulista` e `capital`: leitoras do [Mozilla Common Voice](https://commonvoice.mozilla.org) (CC0).
+- `simpatica` e `calma`: feitas com o OmniVoice a partir de `paulista`.
 - `conversa` e `brasileira`: leitora do [FLEURS](https://huggingface.co/datasets/google/fleurs), do Google (CC BY 4.0).
 
 ## Programas e bibliotecas
