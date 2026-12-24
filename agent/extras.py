@@ -2,6 +2,7 @@
 import json, re, threading, time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from datetime import datetime, timedelta
+from rapidfuzz import fuzz
 from .common import CFG, ROOT, log, norm, save_json
 from .compromissos import Agenda
 from .fila import Own
@@ -32,8 +33,13 @@ TOOLS = [
        ["action", "text"], action=act("save", "forget"), text=S),
     fn("ag_call", "Chama uma pessoa ou dá um recado pela assistente que está em outro cômodo da casa, e traz a resposta. "
        "Ex.: 'chama a Ana na sala' -> person Ana, place sala. message: só se a pessoa disse um recado, com as palavras dela; para só chamar, deixe vazio.", person=S, place=S, message=S),
-    fn("ag_routine", "Cria ou apaga uma rotina: um nome que executa vários comandos. commands: frases completas.",
-       ["action"], action=act("save", "delete", "list"), name=S, commands={"type": "array", "items": S}),
+    fn("ag_routine", "Rotinas que executam comandos. commands: o que fazer, frases completas em português com o cômodo. name: nome curto. "
+       "Se a pessoa vai ativar falando, phrase é a frase dela. Se é algo que dispara sozinho: device (nome exato do sensor ou dispositivo) com state, ou above/below; "
+       "sun; presence (alguém chega ou sai de casa); ou time HH:MM. Só se disserem: minutes (há quanto tempo), after e before (HH:MM), days. "
+       "Ex.: 'quando a porta da sala abrir depois das dez da noite acende a luz da sala' -> device Porta da sala, state open, after 22:00, commands [acende a luz da sala].",
+       ["action"], action=act("save", "delete", "list"), name=S, commands={"type": "array", "items": S}, phrase=S, device=S,
+       state=act("open", "closed", "on", "off", "detected", "clear", "locked", "unlocked"), above=N, below=N, sun=act("sunset", "sunrise"), presence=act("arrive", "leave"),
+       time=S, minutes=N, after=S, before=S, days=act("weekdays", "weekend")),
 ]
 WEEK = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
 REPEAT = {"daily": ", todo dia", "weekdays": ", nos dias úteis", "weekly": ", toda semana"}
@@ -59,6 +65,7 @@ def when(ts):
 
 class Extras(Agenda):
     trace, said, person, room = Own(list), Own(str), Own(), Own()     # do pedido em andamento
+    taped, agent = Own(), Own()     # taped: só anota o que faria; agent: a conversa que fez o pedido
 
     def __init__(self, ha, people, announce, dry=False):
         self.ha, self.people, self.announce, self.dry = ha, people, announce, dry
@@ -77,7 +84,10 @@ class Extras(Agenda):
         if name not in {t["function"]["name"] for t in TOOLS}:
             raise RuntimeError(f"ferramenta desconhecida: {name}")
         args = {k: v for k, v in args.items() if v not in (None, "", [])}
-        with self.lock if name != "ag_search" else threading.Lock():
+        if self.taped is not None:
+            self.taped.append((name, args))
+            return True, "ok"
+        with self.lock if name not in ("ag_search", "ag_routine") else threading.Lock():
             out = getattr(self, name)(**args)
         # O texto da internet não fica no histórico: não pode influenciar pedidos futuros.
         self.trace.append((name, args, "ok" if name == "ag_search" else out))
@@ -175,7 +185,8 @@ class Extras(Agenda):
             d += timedelta(days=7 if repeat == "weekly" else 1)
         return d.timestamp()
 
-    def ag_watch(self, action, name="", condition="state", value="", text=""):
+    def ag_watch(self, action, name="", condition="state", value="", text="", state=""):
+        value = value or state
         W = self.d["avisos"]
         if action == "list":
             return "; ".join(f"{w['name']} {w['condition']} {w['value']}" for w in W) or "Nenhum aviso."
@@ -187,6 +198,10 @@ class Extras(Agenda):
         e = next((e for e in self.ha.entities if any(norm(n) == norm(name) for n in e["names"])), None)
         if not e:
             raise RuntimeError(f"Não existe '{name}'. Use o nome exato de um dispositivo ou sensor.")
+        if condition not in ("state", "above", "below"):       # o modelo às vezes põe o estado aqui: condition "open"
+            condition, value = "state", value or condition
+        if condition == "state" and e["domain"] == "binary_sensor":
+            value = {"open": "on", "closed": "off", "detected": "on", "clear": "off"}.get(norm(str(value)), value)     # sensor de porta só diz on e off
         if condition != "state":
             value = float(str(value).replace(",", "."))
         W.append({"name": e["name"], "area": e["area"], "condition": condition, "value": value, "text": text,
@@ -213,26 +228,61 @@ class Extras(Agenda):
             self.people.save()
         return "ok"
 
-    def ag_routine(self, action, name="", commands=()):
-        R = self.d["rotinas"]
+    def ag_routine(self, action, name="", commands=(), phrase="", **when):
         if action == "list":
-            return "; ".join(f"{k}: {', '.join(v)}" for k, v in R.items()) or "Nenhuma rotina."
-        key = re.sub(r"^(?:o|a|modo|rotina) ", "", norm(name))
-        if not key:
-            raise RuntimeError("Falta o nome da rotina.")
+            return "; ".join(f"{k}: {', '.join(self.recipe(k)['commands'])}" for k in self.d["rotinas"]) or "Nenhuma rotina."
         if action == "delete":
-            if not R.pop(key, None):
-                raise RuntimeError("Não existe essa rotina. Existem: " + ", ".join(R))
-        else:
-            if not commands:
-                raise RuntimeError("Faltam os comandos.")
-            R[key] = [str(c) for c in commands][:10]
-        self.save()
-        return "ok"
+            key = self.routine_key(name)
+            if not key:
+                raise RuntimeError("Não existe essa rotina. Existem: " + (", ".join(self.d["rotinas"]) or "nenhuma"))
+            r = self.recipe(key)
+            for kind in ("script", "automation"):      # primeiro lá: se falhar, a rotina continua conhecida aqui
+                if r.get(kind):
+                    self.agent.house_of().remove(kind, r[kind])
+            with self.lock:
+                self.d["rotinas"].pop(key, None)
+                self.save()
+            return "ok"
+        if not commands:
+            raise RuntimeError("Faltam os comandos.")
+        commands = [str(c) for c in ([commands] if isinstance(commands, str) else commands)][:10]
+        said = norm(self.said)
+        # "quando eu sair de casa" é um acontecimento, não uma frase; o modelo confunde.
+        if re.search(r"\b(?:quando|sempre que|toda vez|assim que|se)\b", said) and not re.search(r"\b(?:diss\w+|diz\w*|dig[oa]|fal(?:ar|o|a|ei)|grit\w+|frase|palavra|comando)\b", said):
+            phrase = ""
+            if m := re.search(r"\b(?:(sair|saio|sai|saindo)|(?:chegar|chego|chega|voltar|volto|entrar)) (?:de|em|para|pra|a) casa\b", said):
+                when = {**when, "presence": "leave" if m[1] else "arrive"}
+            if not any(when.get(k) for k in ("device", "sun", "presence", "time")):
+                raise RuntimeError("Isto dispara sozinho: diga o que dispara, com device e state, sun, presence ou time.")
+        if any(when.get(k) for k in ("device", "sun", "presence", "time")) and not phrase:
+            return self.agent.save_routine(name or commands[0], commands, when=when)     # o nome não é pedido: ela mesma escolhe
+        if not (name or phrase):
+            raise RuntimeError("Pergunte que frase a pessoa vai dizer para ativar a rotina.")
+        return self.agent.save_routine(phrase or name, commands, [phrase or name])
+
+    def recipe(self, key):
+        """A rotina salva, inclusive as de versões antigas, que eram só a lista de comandos."""
+        r = self.d["rotinas"].get(key)
+        return {"commands": r, "phrases": []} if isinstance(r, list) else r
+
+    def routine_key(self, text):
+        """Nome ou frase de ativação -> nome da rotina. Aceita um pequeno erro do reconhecimento de voz."""
+        n = norm(text)
+        said = {n, re.sub(r"^(?:ativa|ativar|liga|roda|executa|inicia|faz)? ?(?:a |o )?(?:rotina|modo|comando)? ?(?:de |do |da )?", "", n, count=1)} - {""}
+        names = {norm(p): k for k in self.d["rotinas"] for p in (k, *self.recipe(k)["phrases"])}
+        return next((names[s] for s in said if s in names), None) \
+            or next((k for p, k in names.items() if len(p) >= 8 and fuzz.ratio(p, n) >= 90), None)
 
     def routine(self, text):
-        n = re.sub(r"^(?:ativa|ativar|liga|roda|executa|inicia|faz)? ?(?:a |o )?(?:rotina|modo)? ?(?:de |do |da )?", "", norm(text), count=1)
-        return self.d["rotinas"].get(n) or self.d["rotinas"].get(norm(text))
+        return self.recipe(self.routine_key(text) or "")
+
+    def spoken_routines(self):
+        L = []
+        for k in self.d["rotinas"]:
+            r = self.recipe(k)
+            L.append(f"quando {r['when']}, {', '.join(r['commands'])}" if r.get("when") else f"{(r['phrases'] or [k])[0]}, que faz: {', '.join(r['commands'])}")
+        more = f" E mais {len(L) - 5}." if len(L) > 5 else ""
+        return f"{'Tenho uma rotina' if len(L) == 1 else f'Tenho {len(L)} rotinas'}: {'; '.join(L[:5])}.{more}" if L else "Ainda não tenho nenhuma rotina. Diga, por exemplo: quando eu disser hora do cinema, apaga a luz da sala."
 
     def fast(self, text):
         """Timers e agendamentos sem LLM: "timer de 10 minutos", "toda sexta às seis me lembra do lixo"."""

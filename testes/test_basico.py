@@ -6,7 +6,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-from agent import agenda, audio, calling, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa, ui
+from agent import agenda, audio, calling, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa, rotinas, ui
+from agent import ha as ha_mod
 from agent import __main__ as principal, people as pessoas
 from agent.common import merge, norm
 from agent.fila import Line, Own
@@ -521,6 +522,75 @@ class Inatividade(unittest.TestCase):
             a = self.talk(recording=[True])     # TV ligada sem parar: encerra assim mesmo
             a.doze(131)
             self.assertFalse(a.active)
+
+
+class RotinaPorComando(unittest.TestCase):
+    def test_entende_o_pedido(self):
+        for t, phrases, commands in (
+                ("Quando eu disser hora do cinema, apaga a luz da sala e abre a Netflix.", ["hora do cinema"], ["apaga a luz da sala", "abre a Netflix"]),
+                ("Quando eu falar bom dia casa acende a luz do quarto", ["bom dia casa"], ["acende a luz do quarto"]),
+                ("Se eu disser boa noite ou vou dormir, desliga a TV", ["boa noite", "vou dormir"], ["desliga a TV"]),
+                ("Cria uma rotina chamada foco que abre o Spotify", ["foco"], ["abre o Spotify"]),
+                ("Quando eu disser cheguei", ["cheguei"], []), ("Cria uma rotina", [], []),
+                ("Cria um comando para apagar a luz da sala", [], ["apagar a luz da sala"])):
+            self.assertEqual(rotinas.parse(t), {"phrases": phrases, "commands": commands}, t)
+        for t in ("Quando a porta abrir, acende a luz", "Todo dia às oito apaga a luz", "Cria uma rotina agendada todo dia às oito apaga a luz", "Apaga a luz da sala", "Quando você nasceu?"):
+            self.assertIsNone(rotinas.parse(t), t)
+
+    def test_acontecimentos_sem_o_modelo(self):
+        for t, when, commands in (
+                ("Quando a porta do quintal abrir depois das dez da noite, acende a luz do quintal", {"device": "porta do quintal", "state": "open", "after": "22:00"}, ["acende a luz do quintal"]),
+                ("Cria uma rotina que quando amanhecer desliga a luz do quintal", {"sun": "sunrise"}, ["desliga a luz do quintal"]),
+                ("Quando anoitecer, acende a luz da varanda e fecha a persiana da sala.", {"sun": "sunset"}, ["acende a luz da varanda", "fecha a persiana da sala"]),
+                ("Quando eu sair de casa, apaga a luz da sala", {"presence": "leave"}, ["apaga a luz da sala"]),
+                ("Sempre que a temperatura do escritório passar de 28,5 graus, liga o ar do escritório", {"device": "temperatura do escritorio", "above": 28.5}, ["liga o ar do escritório"]),
+                ("Quando a TV da sala desligar, apaga a luz da sala", {"device": "tv da sala", "state": "off"}, ["apaga a luz da sala"])):
+            self.assertEqual(rotinas.event(t), (when, commands), t)
+        for t in ("Quando a porta abriu?", "Me avisa quando a porta abrir", "Quando eu disser cheguei, acende a luz", "Quando anoitece hoje?", "Quando a porta abrir, acende a luz por 5 minutos"):
+            self.assertIsNone(rotinas.event(t), t)
+
+    def house(self):
+        ha = ha_mod.HA.__new__(ha_mod.HA)
+        E = lambda name, domain, area, cls="": {"name": name, "names": [name], "domain": domain, "area": area, "cls": cls}
+        ha.entities, ha.dry, ha.protected = [E("Luz da sala", "light", "Sala"), E("Porta da sala", "lock", "Sala"), E("Portão", "cover", "Garagem", "garage"), E("Porta do quintal", "binary_sensor", "Quintal", "door")], True, set()
+        H = rotinas.House(ha)
+        H.ids, H.people = {H.key(e): f"{e['domain']}.x{i}" for i, e in enumerate(ha.entities)}, {"ana": "person.ana"}
+        return ha, H
+
+    def test_so_traduz_o_que_e_seguro(self):
+        _, H = self.house()
+        off = lambda **a: H.actions([("intent__HassTurnOff", a)])
+        self.assertEqual(off(area="Sala", domain=["light"])[0]["target"], {"entity_id": ["light.x0"]})
+        for a in ({"name": "Porta da sala"}, {"name": "Portão"}, {"area": "Garagem", "domain": ["cover"]}, {"name": "Não existe"}, {}):
+            self.assertIsNone(off(**a), a)
+
+    def test_o_que_dispara(self):
+        _, H = self.house()
+        t, cond, said = H.trigger({"device": "Porta do quintal", "state": "open", "after": "22:00"})
+        self.assertEqual((t["entity_id"], t["to"], cond[0]["after"], said), ("binary_sensor.x3", "on", "22:00:00", "Porta do quintal abrir, depois das 22:00"))
+        self.assertEqual(H.trigger({"presence": "leave"}, "Ana")[0]["from"], "home")
+        with self.assertRaises(RuntimeError):
+            H.trigger({"device": "Porta do quintal"})
+
+    def test_so_apaga_o_que_criou(self):
+        with self.assertRaises(RuntimeError):
+            self.house()[1].remove("automation", "1766290945946")
+
+    def test_trancar_nao_destranca(self):
+        ha, _ = self.house()
+        for said, model, what in (("tranca a porta da sala", "intent__HassTurnOff", "trancar Porta da sala"), ("destranca a porta da sala", "intent__HassTurnOn", "destrancar Porta da sala")):
+            ha.said = said
+            with self.assertRaises(ha_mod.NeedConfirm) as c:
+                ha.call(model, {"name": "Porta da sala"})
+            self.assertEqual(c.exception.what, what)
+
+    def test_acha_pela_frase(self):
+        x = extras.Extras(None, None, None, dry=True)
+        x.d["rotinas"] = {"cinema": ["apaga a luz"], "chegada": {"commands": ["acende a luz"], "phrases": ["cheguei em casa"]}}
+        for t in ("ativa a rotina cinema", "Cinema", "roda o modo cinema"):
+            self.assertEqual(x.routine(t)["commands"], ["apaga a luz"], t)
+        self.assertEqual(x.routine("Cheguei em casa!")["commands"], ["acende a luz"])
+        self.assertIsNone(x.routine("apaga a luz"))
 
 
 class SemPermissao(unittest.TestCase):

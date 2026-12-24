@@ -77,6 +77,8 @@ def slim(schema):
 class HA:
     trace, said, talk, area = Own(list), Own(str), Own(str), Own(lambda: CFG["ha"]["area_padrao"])     # do pedido em andamento: últimas falas da pessoa e o cômodo dela
 
+    taped = Own()            # lista: em vez de agir, anota o que faria (rotinas.py)
+
     def __init__(self, dry=False):
         self.dry = dry
         self.vision = self.on_photo = self.on_live = None   # quem descreve e quem mostra as câmeras
@@ -182,6 +184,11 @@ class HA:
             return pool[rank[0][1]]
         return None
 
+    def locks(self, a):
+        """A chamada mexe numa fechadura?"""
+        n, d = norm(a.get("name") or ""), a.get("domain") or []
+        return "lock" in ([d] if isinstance(d, str) else d) or bool(n) and any(e["domain"] == "lock" and any(norm(x) == n for x in e["names"]) for e in self.entities)
+
     def risky(self, name, a):
         """Descreve o risco da chamada, ou None se for rotineira."""
         if name == ALEXA and DANGER.search(norm(a.get("comando") or "")):
@@ -199,7 +206,7 @@ class HA:
         hits = [e for e in self.entities if n and any(norm(x) == n for x in e["names"])
                 and (not a.get("area") or norm(e["area"]) == norm(a["area"]))]
         off = name.endswith("TurnOff")
-        verb = "desligar" if off else "acionar"
+        verb = ("destrancar" if off else "trancar") if self.locks(a) else "desligar" if off else "acionar"
         if off and n and (not hits or any(norm(x) in self.protected for e in hits for x in e["names"])):
             return f"{verb} {a['name']}"
         if not n and (domains & SENSITIVE_DOMAINS or classes & SENSITIVE_CLASSES):
@@ -227,6 +234,11 @@ class HA:
                 if args.get("area") and e["area"]:
                     args["area"] = e["area"]
         said = norm(self.said)
+        # Numa fechadura, TurnOn tranca e TurnOff destranca; o modelo troca os dois. Vale o que a pessoa disse.
+        if name in ("intent__HassTurnOn", "intent__HassTurnOff") and self.locks(args):
+            lock, free = re.search(r"\b(?:tranc\w+|fech\w+)\b", said), re.search(r"\b(?:destranc\w+|abr\w+|liber\w+)\b", said)
+            if bool(lock) != bool(free):
+                name = "intent__HassTurnOn" if lock else "intent__HassTurnOff"
         # "para o aspirador" é parar; "coloca o aspirador para limpar" não é.
         if name.endswith("VacuumStart") and re.search(r"^(?:para|pare|parar|pausa|desliga|recolhe|chega)\b|\b(?:pare|parar|recolhe|pausa|desliga|chega) (?:o|de)\b", said) \
                 and not re.search(r"\b(?:inici\w*|comec\w*|para (?:fazer|limpar|aspirar))\b", said):
@@ -238,7 +250,10 @@ class HA:
         what = None if confirmed else self.risky(name, args)
         if what:
             raise NeedConfirm(what, lambda: self.call(name, args, True))
-        if self.dry and name not in READ:
+        if self.taped is not None and name not in READ:
+            self.taped.append((name, args))
+            r = True, "ok"
+        elif self.dry and name not in READ:
             r = True, "ok"
         else:
             if name == PHOTO:

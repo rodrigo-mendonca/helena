@@ -27,6 +27,7 @@ DOZE = CFG["ativacao"].get("inatividade_s", 15)     # 0: só encerra quando pedi
 
 
 class Calling(Intercom):
+    recipe = None                # rotina pela metade (rotinas.py)
     opened = 0.0                 # quando chamaram pelo nome
 
     def init_calling(self):
@@ -69,7 +70,7 @@ class Calling(Intercom):
         if self.busy or self.speaker.now or self.speaker.talking():
             self.awake = now
         quiet = now - max(self.awake, self.last_voice, self.opened)
-        waiting = self.guest or self.calling or self.relay or self.draft and now < self.draft["until"] or self.pending and now < self.pending[1] \
+        waiting = self.guest or self.calling or self.relay or self.draft and now < self.draft["until"] or self.recipe and now < self.recipe["until"] or self.pending and now < self.pending[1] \
             or self.naming and now < self.naming["until"] or self.awaiting and now < self.awaiting[1]
         # Alguém pode estar no meio da frase: espera acabar, até o dobro do prazo.
         if not DOZE or not self.active or waiting or quiet < DOZE or self.recording[0] and quiet < 2 * DOZE:
@@ -196,6 +197,6 @@ class Calling(Intercom):
         for x in tasks:
             say(f"Está na hora da sua rotina: {x['text'].rstrip('.')}." + late(x))
             if run:
-                steps = [s for c in x["commands"] for s in (self.extras.routine(c) or [c])]
+                steps = [s for c in x["commands"] for s in ((self.extras.routine(c) or {}).get("commands") or [c])]
                 self.run_steps(steps, say, tell=True)
         return True

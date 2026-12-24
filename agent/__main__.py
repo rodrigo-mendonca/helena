@@ -6,6 +6,7 @@ from .common import CFG, NeedConfirm, debug, log, norm
 from .llm import is_command
 from .access import Identity
 from .calling import Calling
+from .rotinas import Routines
 from .fila import Own
 
 YES = {"sim", "confirmo", "confirma", "confirmado"}
@@ -56,7 +57,7 @@ class Reopen(Exception):
     """O microfone precisa ser aberto de novo."""
 
 
-class Agent(Calling, Identity):
+class Agent(Routines, Calling, Identity):
     serving = Own()          # na conversa principal: quem fez o pedido que esta thread está atendendo
 
     def __init__(self, dry=False, mute=False):
@@ -210,7 +211,7 @@ class Agent(Calling, Identity):
         self.busy, self.last_voice = True, time.time()
         try:
             with self.turn_lock:
-                self.extras.person, self.extras.room = self.person, self.room
+                self.extras.person, self.extras.room, self.extras.agent = self.person, self.room, self
                 self.people.mic = self.room or ""
                 self.main.serving = self       # a tela que mostra o que está sendo feito
                 self.speaker.work(True)
@@ -279,7 +280,7 @@ class Agent(Calling, Identity):
                 say(f"Feliz aniversário, {self.person}! Em que posso ajudar?" if party else f"Oi, {self.person}, em que posso ajudar?" if self.person else "Oi, em que posso ajudar?")
                 self.greet = False
                 return said
-            if not self.pending:
+            if not self.pending and not self.about_a_routine(text):     # o corretor trocava "rotina" por "cortina"
                 text, doubt = self.fast.fix(text)
                 n = norm(text)
                 if doubt:
@@ -328,12 +329,14 @@ class Agent(Calling, Identity):
                                       ("script__camera_tirar_foto", "mostrar as câmeras"), ("vacuum__HassVacuumStart", "usar os aspiradores")) if k in s]
                 say(("Atualizei. " if new else "Conferi, e está em dia. ") + "Consigo " + ", ".join(can[:-1]) + (" e " if can[1:] else "") + (can[-1] if can else "controlar a casa") + ".")
                 return said
+            if self.about_routines(text, say):
+                return said
             if self.intercom(text, say):
                 return said
             if self.about_people(text, say):
                 return said
-            if steps := self.extras.routine(text):
-                self.run_steps(steps, say, cancelled)
+            if r := self.extras.routine(text):
+                self.run_routine(r, say, cancelled)
                 return said
             if re.fullmatch(r"(?:(?:ainda )?nao (?:deu certo|funcionou|tocou|foi|aconteceu nada)|(?:tenta|tente|faz|faca|pode tentar)(?: de novo| outra vez| novamente))(?: (?:tenta|tente|faz) (?:de novo|outra vez|novamente))?", n) \
                     and (again := self.llm.last_action()):
@@ -378,19 +381,22 @@ class Agent(Calling, Identity):
                 return
             try:
                 self.pc.said = self.ha.said = self.extras.said = self.text = s
+                asks = not is_command(s)       # "me fala a previsão": a resposta é o que a pessoa quer ouvir
+                tell_it = (lambda x: (told.append(x), say(x))) if asks else speak
                 if run := self.extras.calendar(s):
-                    speak(run())
+                    tell_it(run())
                 elif run := self.fast.match(s):
-                    run()
+                    if (out := run()) and asks:
+                        tell_it(out)
                 else:
-                    self.llm.turn(s, speak, cancelled, log)
+                    self.llm.turn(s, tell_it, cancelled, log)
             except NeedConfirm as c:
                 failed.append(f"{c.what} precisa ser pedido à parte")
             except Exception as e:
                 log("  ERRO:", repr(e))
                 failed.append(f"não consegui: {s}")
         self.llm.ended = False
-        if failed or not (tell and told):
+        if failed or not (told and (tell or not is_command(steps[-1]))):
             say("Pronto." if not failed else "Fiz o resto, mas " + "; ".join(failed) + ".")
 
     def trace(self):
@@ -487,7 +493,7 @@ class Agent(Calling, Identity):
                     log(f"\n> {f'[{self.room}] ' if self.room else ''}{text}   [voz->texto {time.time() - t0:.2f}s]")
                     if self.ui:
                         self.ui.heard(t0, text)
-                    if like(n, END) or self.thanks(n):
+                    if (like(n, END) or self.thanks(n)) and not (self.active and self.extras.routine(rest)):
                         interrupt()
                         self.close(self.speaker.say, "De nada" if self.thanks(n) else "Até mais")
                         continue
@@ -510,6 +516,7 @@ class Agent(Calling, Identity):
                         half.append((rest, time.time(), named, voice, t0))
                         continue
                     if n in STOP and not self.pending:
+                        self.recipe = None
                         interrupt()            # calar não exige permissão nem resposta
                         if not self.naming and not self.awaiting:
                             continue

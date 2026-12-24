@@ -18,7 +18,13 @@ Os exemplos usam o nome Helena; o seu pode ser outro.
   Sem resposta, chama de novo após 1 e 5 minutos; depois guarda e conta quando ouvir a pessoa. "Agora não" ou "daqui a cinco minutos" adia.
 - Rotina agendada: "Todo dia útil às sete e meia acende a luz do quarto e me fala a previsão do tempo". Os comandos rodam depois que você responde.
 - "Me avisa quando a temperatura da sala passar de 28 graus".
-- "Cria uma rotina chamada cinema que apaga a luz do escritório e fecha a persiana da sala"; depois, "ativa a rotina cinema".
+- Rotina por frase: "Quando eu disser hora do cinema, apaga a luz do escritório e abre a Netflix". Depois, "Helena, hora do cinema".
+  Também vale "cria uma rotina chamada cinema que apaga a luz do escritório". Se você parar no meio, ela pergunta o que falta.
+- Rotina que dispara sozinha: "Quando a porta da sala abrir depois das dez da noite, acende a luz da sala", "Quando anoitecer, acende a luz do quintal". Ela repete o que entendeu e só cria com "confirmo".
+- "Quais rotinas eu tenho?", "Apaga a rotina hora do cinema".
+- Onde ficam: só com coisas da casa e o cômodo dito, vira um script do Home Assistant; o que dispara sozinho vira automação lá, e funciona com este PC desligado. O que usa computador, pesquisa ou fala, ou não diz o cômodo, fica neste PC, em `dados/agenda.json`.
+  No Home Assistant, os nomes terminam em "(Helena)", e ela só altera ou apaga o que ela mesma criou. A chave precisa ser de um administrador.
+- Fechadura, portão, garagem e alarme nunca entram em rotina que dispara sozinha; numa rotina por frase, precisam ser pedidos à parte.
 - "Qual a cotação do dólar?", "Vai chover amanhã em Curitiba?": pesquisa na internet; o texto da pesquisa sai deste PC. Ela avisa que está pesquisando (se qualquer pedido demorar, toca um som baixinho e avisa; para tirar o som, `som_de_espera = false` em `[voz]`), consulta vários buscadores e lê até três páginas. O tempo máximo fica em `[pesquisa]`, no `config.toml`.
 
 ## Agenda de cada pessoa

@@ -53,6 +53,10 @@ class NeedConfirm(Exception):
         self.what, self.run = what, run
 
 
+class Refused(RuntimeError):
+    """Pedido impossível: a explicação já está pronta para ser falada, sem o modelo refrasear."""
+
+
 def save_json(path, data):
     """Grava num arquivo temporário e troca: queda de energia não corrompe os dados."""
     import json, os

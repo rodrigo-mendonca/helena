@@ -104,6 +104,7 @@ def tap(*codes):
 
 class PC:
     said, trace, held = Own(str), Own(list), Own(bool)     # do pedido em andamento
+    taped = Own()            # lista: em vez de agir, anota o que faria (rotinas.py)
 
     def __init__(self, vision, dry=False):
         self.dry, self.vision, self.lock = dry, vision, threading.Lock()
@@ -140,6 +141,9 @@ class PC:
             what = self.risky(name, args)
             if what:
                 raise NeedConfirm(what, lambda: self.call(name, args, True))
+        if self.taped is not None:
+            self.taped.append((name, args))
+            return True, "ok"
         if name not in QUICK:
             self.hold()
         if self.dry and name not in READ:
