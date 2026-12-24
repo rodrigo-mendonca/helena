@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL, ENV = ROOT / "config.local.toml", ROOT / ".env"
 HIDE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-VOICES = {"paulista": "São Paulo", "capital": "São Paulo, capital", "simpatica": "simpática e suave", "calma": "calma", "conversa": "tom de conversa", "brasileira": "neutra"}
+VOICES = {"paulista": "São Paulo", "capital": "São Paulo, capital", "encorpada": "encorpada, tom mais baixo", "conversa": "tom de conversa", "brasileira": "neutra"}
 HAIR = ("castanho", "ruivo", "preto", "loiro", "rosa", "azul", "roxo", "verde", "prata")
 EYES = ("castanho", "mel", "verde", "azul", "cinza", "violeta")
 

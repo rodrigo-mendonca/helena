@@ -38,7 +38,7 @@ falando = "#ffb347"
 ```toml
 [voz]
 motor = "omni"     # omni (mais natural), qwen (começa antes) ou piper (leve)
-voz = "paulista"   # paulista, capital, simpatica, calma, conversa ou brasileira
+voz = "paulista"   # paulista, capital, encorpada, conversa ou brasileira
 ritmo = 1.0        # só no omni: 0.95 fala mais devagar
 ```
 A voz copia o timbre e o sotaque de uma gravação. Para usar outra, ponha em `voices/` um `nome.wav` (5 a 10 s, sem ruído) e um `nome.txt` com o que é dito. **Use só vozes suas ou com permissão da pessoa.**
