@@ -10,6 +10,13 @@ jobs:
       - run: docker compose -f satelite/compose.yaml config -q
       - run: docker build -t helena-sala satelite
       - run: docker run --rm --cap-drop ALL helena-sala python -c "import container; from livekit import rtc; rtc.AudioProcessingModule(echo_cancellation=True); print(container.sound())"
+      # O v4l2 existe nesta imagem? Sem câmera, o erro certo é "arquivo não encontrado", não "formato desconhecido".
+      - run: |
+          docker run --rm --cap-drop ALL helena-sala python -c "
+          import av, webcam
+          assert webcam.cameras() == []
+          try: av.open('/dev/video99', format='v4l2')
+          except FileNotFoundError: print('webcam: ok')"
   testes:
     runs-on: windows-latest
     steps:
@@ -17,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy rapidfuzz httpx pillow
+      - run: pip install numpy rapidfuzz httpx pillow sounddevice
       - run: python -m compileall -q agent satelite ferramentas
       - run: python -X utf8 -m unittest discover testes
       - run: python -X utf8 ferramentas/compilar.py

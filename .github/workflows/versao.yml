@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy rapidfuzz httpx pillow
+      - run: pip install numpy rapidfuzz httpx pillow sounddevice
       - run: python -X utf8 -m unittest discover testes
       - name: A tag e o arquivo VERSAO devem ser iguais
         shell: bash
