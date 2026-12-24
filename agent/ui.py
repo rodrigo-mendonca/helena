@@ -21,7 +21,7 @@ DID = {"HassTurnOn": "Ligou", "HassTurnOff": "Desligou", "HassSetPosition": "Aju
        "HassVacuumStart": "Iniciou o aspirador", "HassVacuumReturnToBase": "Recolheu o aspirador", "GetLiveContext": "Consultou a casa",
        "get_items": "Leu a lista", "GetDateTime": "Viu a hora", "pc_open_app": "Abriu", "pc_window": "Mexeu na janela", "pc_list_windows": "Viu as janelas",
        "pc_volume": "Ajustou o volume", "pc_media": "Controlou a mídia", "pc_open_url": "Abriu o site", "pc_web_search": "Abriu a pesquisa",
-       "pc_type": "Digitou", "pc_keys": "Usou o atalho", "pc_click": "Clicou em", "pc_click_visual": "Clicou em", "pc_look": "Olhou a tela", "pc_mouse": "Mexeu o mouse", "pc_deskdive": "Testou o DeskDive",
+       "pc_type": "Digitou", "pc_keys": "Usou o atalho", "pc_click": "Clicou em", "pc_click_visual": "Clicou em", "pc_look": "Olhou a tela", "pc_webcam": "Olhou pela webcam", "pc_mouse": "Mexeu o mouse", "pc_deskdive": "Testou o DeskDive",
        "pc_lock": "Bloqueou o PC", "pc_power": "Energia do PC", "ag_search": "Pesquisou", "ag_reminder": "Lembretes", "ag_watch": "Avisos", "ag_calendar": "Agenda",
        "ag_memory": "Memória", "ag_routine": "Rotinas", "ag_call": "Chamou:", "alexa_comando": "Pediu à Alexa:", "falar_mensagem_personalizada": "Falou pela Alexa:",
        "camera_tirar_foto": "Fotografou:", "ao_vivo": "Abriu a câmera:", "vou_jogar": "Preparou a casa para jogar", "HassVacuumCleanArea": "Mandou aspirar", "HassStopMoving": "Parou",
@@ -55,7 +55,7 @@ def action(name, a):
              "HassClimateSetTemperature": ("home", "climate"), "HassVacuumStart": ("home", "vacuum"), "HassVacuumReturnToBase": ("home", "vacuum"),
              "HassSetVolume": ("sound", "sound"), "HassMediaPause": ("sound", "sound"), "HassMediaUnpause": ("sound", "sound"), "HassMediaNext": ("sound", "sound"),
              "HassListAddItem": ("note", "list"), "alexa_comando": ("sound", "sound"), "falar_mensagem_personalizada": ("sound", "sound"), "camera_tirar_foto": ("look", "target"), "ao_vivo": ("look", "target"), "get_items": ("note", "list"), "pc_volume": ("sound", "sound"), "pc_media": ("sound", "sound"),
-             "pc_look": ("look", "target"), "pc_mouse": ("pc", "target"), "pc_deskdive": ("look", "target"), "pc_click_visual": ("look", "target"), "pc_lock": ("pc", "lock"), "pc_power": ("pc", "lock"), "pc_web_search": ("search", "globe"),
+             "pc_look": ("look", "target"), "pc_webcam": ("look", "target"), "pc_mouse": ("pc", "target"), "pc_deskdive": ("look", "target"), "pc_click_visual": ("look", "target"), "pc_lock": ("pc", "lock"), "pc_power": ("pc", "lock"), "pc_web_search": ("search", "globe"),
              "ag_search": ("search", "globe"), "ag_reminder": ("note", "clock"), "ag_watch": ("note", "clock"), "ag_calendar": ("note", "clock"), "ag_memory": ("note", "list"), "ag_routine": ("note", "list"), "ag_call": ("alarm", "bell")}
     kind, icon = fixed.get(n) or (("pc", "window") if n.startswith("pc_") else ("home", icon) if n.startswith("Hass") else ("check", "house"))
     return {"kind": kind, "icon": icon, "on": n != "HassTurnOff" and a.get("position") != 0}
@@ -71,7 +71,7 @@ class UI:
         self.music = SimpleNamespace(on=False, peak=0.0) if guest else mood.Music(lambda: bool(self.clients) and not agent.gaming)
         agent.speaker.on_sentence, agent.speaker.on_cut = self.spoke, self.cut
         self.notice = None                     # (texto, hora) do último aviso, para a ilha
-        self.photos, self.live = {}, None      # live: (id, câmera, prazo)
+        self.photos, self.live = {}, None      # live: (id, câmera, prazo, de onde vem se for webcam)
         threading.Thread(target=self._pulse, daemon=True).start()
         if guest:
             return
@@ -154,7 +154,7 @@ class UI:
             self.put({**m, "photos": [*m.get("photos", []), {"id": pid, "label": label}], "at": time.time()})
         self.front()
 
-    def camera(self, name):
+    def camera(self, name, source=None):
         """Abre a câmera ao vivo no balão atual, uma por vez; None fecha. Fecha sozinha depois de LIVE_FOR segundos."""
         with self.lock:
             if self.live:
@@ -163,7 +163,7 @@ class UI:
             if not name:
                 return
             lid = secrets.token_urlsafe(12)
-            self.live = (lid, name, time.time() + LIVE_FOR)
+            self.live = (lid, name, time.time() + LIVE_FOR, source)
             m = self._mine()
             self.put({**m, "photos": [*m.get("photos", []), {"id": lid, "label": name, "live": self.live[2]}], "at": time.time()})
         self.front()
@@ -282,6 +282,8 @@ class UI:
                 if not L or L[0] != lid:
                     return self.reply(404)
                 self.close_connection = True
+                if L[3]:
+                    return self.webcam(L)
                 begun = False
                 try:
                     with ui.a.ha.stream(L[1]) as r:
@@ -303,6 +305,26 @@ class UI:
                     debug("câmera:", repr(e))
                     if not begun:
                         self.reply(502)
+
+            def webcam(self, L):
+                shots, begun = L[3](max(1, L[2] - time.time()), lambda: ui.live is L), False
+                try:
+                    for jpeg in shots:
+                        if not begun:
+                            begun = True
+                            self.send_response(200)
+                            for k, v in (("Content-Type", "multipart/x-mixed-replace; boundary=helena"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Connection", "close")):
+                                self.send_header(k, v)
+                            self.end_headers()
+                        self.wfile.write(b"--helena\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(jpeg) + jpeg + b"\r\n")
+                except OSError:
+                    pass                       # a tela fechou a câmera
+                except Exception as e:
+                    log("  [webcam]", str(e)[:200])
+                finally:
+                    shots.close()
+                if not begun:
+                    self.reply(502)
 
             def do_GET(self):
                 if not self.ours():

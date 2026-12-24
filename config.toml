@@ -57,6 +57,10 @@ silencio_ms = 450     # pausa que encerra cada comando
 max_fala_s = 15
 inatividade_s = 15    # segundos sem ninguém falar com ela até encerrar sozinha; 0 = só quando pedirem
 
+[webcam]                # "olha pela webcam", "mostra a webcam da sala". Só abre quando alguém pede; nada fica gravado
+ativa = true            # false: ela nunca abre a webcam deste computador. Nos convidados, escolha em cada um
+nome = ""               # parte do nome, se houver mais de uma. Vazio = a primeira de verdade (ignora OBS e outras virtuais)
+
 [deskdive]
 exe = ""              # opcional: clique pela aparência. Vazio = procura sozinho
 
@@ -73,7 +77,7 @@ segundos = 25           # o máximo que uma pesquisa pode levar; ela avisa que e
 
 [jogos]
 automatico = true     # libera a placa de vídeo quando um jogo abre e volta quando ele fecha
-programas = []        # jogos fora da Steam, Epic, Xbox etc., ex.: ["MeuJogo.exe"]
+programas = []        # algum jogo que ela não reconheceu, ex.: ["MeuJogo.exe"]
 
 [permissoes]
 exigir = true                 # false: atende qualquer pessoa

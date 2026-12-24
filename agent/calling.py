@@ -4,6 +4,7 @@ from .common import CFG, log, norm
 from .interfone import WAIT as REPLY, Intercom
 
 WAIT, AGAIN = 20, (60, 300)      # segundos esperando a resposta; quando chama de novo (3 tentativas ao todo)
+TALK = 15                        # falou com ela há menos que isto: ainda está ali
 QUIET = 45                       # a sessão que ela mesma abriu se fecha depois deste silêncio
 HERE = re.compile(r"(?:sim|oi|ola|opa|estou|to|tou|aqui|ja|pode|fala|fale|diga|diz|presente|claro|e ai|que foi|o que|qual|quem|manda|isso|ta|sou eu|eu|hum|uhum|aham|bom dia|boa tarde|boa noite)\b.*")
 LATER = re.compile(r"\b(?:agora nao|depois|mais tarde|espera|ocupad[oa]|nao posso|nao da|daqui a|me chama em|em \w+ (?:minuto|hora)s?|outra hora)\b|^nao$")
@@ -29,6 +30,7 @@ DOZE = CFG["ativacao"].get("inatividade_s", 15)     # 0: só encerra quando pedi
 class Calling(Intercom):
     recipe = None                # rotina pela metade (rotinas.py)
     opened = 0.0                 # quando chamaram pelo nome
+    ring = None                  # chamado em andamento na casa: {"who", "until", "on"}; só na conversa principal
 
     def init_calling(self):
         self.calling = None      # {"who", "until"}: esperando a pessoa responder
@@ -80,13 +82,21 @@ class Calling(Intercom):
         log(f"[{DOZE:.0f} s sem ninguém falar comigo; voltei a esperar o nome]")
 
     def summon(self):
-        """A cada segundo, na conversa principal: chama, na casa toda, quem tem lembrete vencido."""
-        rooms = self.others()
-        for r in rooms:
-            r.idle()
-        if not self.idle():
+        """A cada segundo, na conversa principal: chama, em todos os aparelhos, quem tem lembrete vencido.
+        Um aparelho ocupado não segura os outros: ele entra no chamado assim que ficar livre."""
+        E, now, everyone = self.extras, time.time(), [self, *self.others()]
+        free = [a for a in everyone if a.idle()]
+        chatting = lambda a: a.active and now - max(a.last_voice, a.opened) < TALK
+        if self.ring:
+            who = self.ring["who"]
+            if now < self.ring["until"] and self.due(who):
+                self.call_on([a for a in free if a not in self.ring["on"] and not chatting(a)], who, now)
+                return
+            if any(a.calling for a in everyone) and self.due(who):
+                return                         # ainda esperando a resposta em algum
+            self.ring = None
+        if not free:
             return
-        E, now = self.extras, time.time()
         with E.lock:
             old = [x for x in E.d["chamando"] if now - x["t"] > 2 * 86400]
             ready = [x for x in E.d["chamando"] if x not in old and x["next"] and x["next"] <= now]
@@ -96,6 +106,10 @@ class Calling(Intercom):
                 return E.save() if old else None
             who = ready[0]["who"]
             mine = [x for x in ready if x["who"] == who]
+            there = next((a for a in free if chatting(a) and a.person == who), None)
+            on = [a for a in free if a is there or not chatting(a)]
+            if not on:
+                return                         # todos em conversa com outra pessoa: espera um segundo
             for x in mine:
                 x["ringing"], x["tries"] = True, x["tries"] + 1
                 x["next"] = now + WAIT + AGAIN[x["tries"] - 1] if x["tries"] <= len(AGAIN) else None   # depois disso, espera a pessoa falar com ela
@@ -108,23 +122,24 @@ class Calling(Intercom):
                 self.icon.notify(f"Tenho um lembrete para {who}.", "Lembrete")
             except Exception as e:
                 log("Falha na notificação:", repr(e))
-        talks = lambda a: a.active and a.person == who and now - a.last_voice < 60
-        if there := next((r for r in rooms if talks(r)), None):
-            there.deliver(there.speaker.say, who, run=False)
+        if there and not any(x.get("commands") for x in mine):
+            there.deliver(there.speaker.say, who, run=False)      # estão conversando neste instante: nem precisa perguntar
             return
-        here = talks(self)
-        if self.muted and not rooms or here and not any(x.get("commands") for x in mine):
-            # Já estão conversando, ou o microfone está desligado e ela não ouviria a resposta.
+        if all(a.muted for a in everyone):     # ela não ouviria a resposta
             self.deliver(self.speaker.say, who, run=False)
             return
-        log(f"  [chamando {who}]")
-        for a in (self, *rooms):
-            if a.active and a is not self:     # outra pessoa está conversando ali: não interrompe
-                continue
+        self.ring = {"who": who, "until": now + WAIT, "on": []}
+        self.call_on(on, who, now)
+
+    def call_on(self, devices, who, now):
+        for a in devices:
+            self.ring["on"].append(a)
             a.calling = {"who": who, "until": now + WAIT}
             if not a.active:
                 a.active, a.guest = True, now
             a.speaker.say(f"{who}, você está aí?")
+        if devices:
+            log(f"  [chamando {who}: {', '.join(a.room or 'este PC' for a in devices)}]")
 
     def answered(self):
         """A pessoa respondeu aqui: os outros aparelhos param de chamar."""

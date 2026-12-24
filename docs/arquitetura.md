@@ -6,6 +6,8 @@ microfone > cancelamento de eco > Whisper > nome e voz reconhecidos > permissão
    > Home Assistant, Windows ou extras > voz e tela
 ```
 
+A webcam (`agent/webcam.py` escolhe qual; `satelite/webcam.py` captura) só abre durante um pedido, e as imagens ficam só na memória.
+
 As permissões e confirmações ficam no código (`agent/access.py`, `agent/ha.py`, `agent/pc.py`). O modelo de linguagem pede ações; ele não decide quem pode nem pula uma confirmação.
 
 | Arquivo | Função |

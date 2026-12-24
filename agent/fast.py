@@ -79,7 +79,7 @@ class Fast:
             return run
         if not t or re.search(r"\b(nao|se|quando|depois|daqui|exceto|menos|todas|todos|tudo)\b", t) and not t.startswith("minimiza"):
             return None
-        return self._info(t) or self._camera(t) or self._alexa(text) or self._home(t) or self._pc(t)
+        return self._webcam(t) or self._info(t) or self._camera(t) or self._alexa(text) or self._home(t) or self._pc(t)
 
     def _openings(self, t):
         """"Quais portas estão abertas?": pelos sensores e fechaduras da casa toda. O modelo olhava só as fechaduras."""
@@ -130,6 +130,18 @@ class Fast:
             if lost:
                 out.append("Sem resposta do sensor: " + both(lost) + ".")
             return " ".join(out)
+        return run
+
+    def _webcam(self, t):
+        W = self.pc.webcams
+        if not W or not (got := W.said(t)):
+            return None
+        what, place = got
+        if what == "close":
+            return lambda: self.ha.on_live and self.ha.on_live(None) or "Fechei a webcam."
+        def run():
+            ok, out = self.pc.call("pc_webcam", {"question": self.pc.said, **({"place": place} if place else {}), **({"live": True} if what == "show" else {})})
+            return "Tá aí, a webcam ao vivo." if what == "show" else out
         return run
 
     def _camera(self, t):

@@ -23,6 +23,9 @@ services:
         target: /dev/snd
     device_cgroup_rules:
       - "c 116:* rmw"
+    # Webcam USB no servidor: tire o # das duas linhas abaixo. Sem a câmera ligada, o aplicativo não inicia.
+    # devices:
+    #   - /dev/video0:/dev/video0
     cap_drop:
       - ALL
     security_opt:

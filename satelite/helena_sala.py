@@ -7,6 +7,10 @@ import argparse, base64, hashlib, json, os, queue, select, socket, ssl, struct, 
 from collections import deque
 import numpy as np
 import sounddevice as sd
+try:
+    import webcam
+except ImportError:                            # só o som foi copiado para cá
+    webcam = None
 
 RATE, FRAME = 16000, 1280                      # 80 ms
 HEAD = struct.Struct("<cI")
@@ -218,6 +222,8 @@ class Room:
         self.name, self.dev = a.sala, (find(a.microfone, "input"), find(a.caixa, "output"))
         self.q, self.echo = queue.Queue(60), Echo()
         self.play, self.lock, self.on = deque(), threading.Lock(), False
+        self.eye = bool(webcam and getattr(a, "webcam", True) not in (False, "nao"))
+        self.shows, self.lens = set(), threading.Lock()      # pedidos de webcam em andamento
         self.rin, self.rout, self.heard = pick("input", self.dev[0], MIC_RATES), pick("output", self.dev[1], OUT_RATES), 0.0
 
     # --- som
@@ -253,6 +259,39 @@ class Room:
             self.echo.played(fit(x, self.rout, RATE))
         out[:] = np.concatenate([x, np.zeros(need, np.int16)]).tobytes()
 
+    # --- webcam
+    def film(self, me, seconds):
+        """Atende um pedido do principal. A câmera só fica aberta enquanto ele durar."""
+        def put(state, data):
+            self.q.put((b"I", struct.pack("<IB", me, state) + data), timeout=5)
+        try:
+            if not self.eye:
+                return put(2, "ela está desligada neste aparelho".encode())
+            with self.lens:                    # uma por vez
+                for jpeg in webcam.frames(seconds, going=lambda: self.on and me in self.shows):
+                    if seconds and self.q.qsize() > 20:
+                        continue               # rede lenta: pula imagens, não a voz
+                    for i in range(0, len(jpeg), 48000):
+                        put(int(i + 48000 >= len(jpeg)), jpeg[i:i + 48000])
+        except queue.Full:
+            pass
+        except Exception as e:
+            try:
+                put(2, (str(e) if isinstance(e, webcam.NoCamera) else "a imagem falhou").encode())
+            except queue.Full:
+                pass
+        finally:
+            self.shows.discard(me)
+
+    def asked(self, d):
+        m = json.loads(d)
+        me, seconds = int(m["id"]), min(600, float(m["s"]))
+        if seconds < 0:
+            self.shows.discard(me)
+        elif len(self.shows) < 3:
+            self.shows.add(me)
+            threading.Thread(target=self.film, args=(me, seconds), daemon=True).start()
+
     # --- rede
     def connect(self, screen=False):
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -267,7 +306,7 @@ class Room:
                     s.close()
                     raise OSError("quem respondeu não é a Helena deste código")
                 s = Wire(s, 90 if screen else 12)
-                hello = json.dumps({"sala": self.name, "senha": self.key, **({"tela": True} if screen else {})}).encode()
+                hello = json.dumps({"sala": self.name, "senha": self.key, **({"tela": True} if screen else {"webcam": bool(self.eye and webcam.cameras())})}).encode()
                 s.sendall(HEAD.pack(b"H", len(hello)) + hello)
                 self.hosts.sort(key=lambda x: x != h)      # da próxima vez, começa pelo endereço que respondeu
                 return s
@@ -327,6 +366,8 @@ class Room:
                             x = fit(np.frombuffer(d, np.int16, offset=4), struct.unpack_from("<I", d)[0], self.rout)
                             with self.lock:
                                 self.play.append(x)
+                        elif k == b"W":
+                            self.asked(d)
                         elif k == b"X":
                             with self.lock:
                                 self.play.clear()
@@ -336,6 +377,7 @@ class Room:
                     print("Microfone ou caixa indisponível; tentando de novo:" if isinstance(e, sd.PortAudioError) else "Sem conexão; tentando de novo:", said, flush=True)
             finally:
                 self.on = False
+                self.shows.clear()
                 if s:
                     s.close()
                 with self.lock:
@@ -366,13 +408,14 @@ if __name__ == "__main__":
     p.add_argument("--caixa", default=os.environ.get("HELENA_CAIXA", ""), help="parte do nome; vazio = padrão")
     p.add_argument("--tela", action="store_true", help="mostra também a página da Helena neste computador")
     p.add_argument("--convite", help="arquivo com {\"codigo\", \"sala\"}, no lugar de --sala e --codigo")
+    p.add_argument("--sem-webcam", dest="webcam", action="store_false", default=os.environ.get("HELENA_WEBCAM", "sim") != "nao", help="nunca mostra a webcam deste aparelho")
     p.add_argument("--porta", type=int, default=8765, help="porta da página; 0 escolhe uma livre")
     p.add_argument("--testar", action="store_true", help="grava e toca de volta")
     p.add_argument("--listar", action="store_true", help="mostra os dispositivos de áudio")
     a = p.parse_args()
     if a.convite:
         with open(a.convite, encoding="utf-8-sig") as f:
-            a.__dict__.update({k: v for k, v in json.load(f).items() if k in ("codigo", "sala")})
+            a.__dict__.update({k: v for k, v in json.load(f).items() if k in ("codigo", "sala", "webcam")})
     if a.listar:
         print(sd.query_devices())
     elif a.testar:

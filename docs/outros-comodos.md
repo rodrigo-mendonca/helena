@@ -69,8 +69,9 @@ Para compilar: `python ferramentas/compilar_android.py`. Precisa só do Java 17 
 - Cada um tem a própria conversa e a própria tela. Se dois ouvirem o mesmo "Helena", só o primeiro responde.
 - Dá para conversar em vários aparelhos ao mesmo tempo. O modelo e a voz têm uma fila: cada um atende uma frase por vez e alterna entre as conversas, sem gastar mais memória da placa. Mouse, teclado e janelas do principal ficam com um pedido até ele acabar.
 - **Chamar em outro cômodo:** "chama a Ana na sala", "avisa na cozinha que o jantar está pronto", "fala para a Ana que eu já vou" (sem cômodo, em todos). O aparelho de lá fala, espera a resposta por 25 segundos e a traz de volta.
-- Lembretes e avisos da agenda chamam em todos; ao responder em um, os outros param. Timer toca onde foi pedido.
+- Lembretes e avisos da agenda perguntam "você está aí?" em todos, não só onde foram pedidos. Ao responder em um, os outros param e ela segue só ali. Um aparelho ocupado ou que acabou de conectar entra no chamado assim que puder. Timer toca onde foi pedido.
 - Pedidos de PC ("abre o Chrome") agem **no principal**, não no aparelho.
+- **Webcam:** a de um computador convidado (Windows, Raspberry ou outro Linux) também serve: "mostra a webcam do quarto". Quando o pedido vem de outro cômodo, ela avisa em voz alta no aparelho da câmera. Para proibir em um deles: desmarque em **Trocar o código, o cômodo ou a webcam...** (Windows), instale com `--sem-webcam` (Linux) ou use `HELENA_WEBCAM: "nao"` (servidor). No servidor, ligue a câmera nas linhas `devices` do `compose.yaml`. No Android, ainda não.
 - Permissão e confirmação por voz valem igual.
 - Rede: ligação cifrada, só da rede local, com código secreto (`[rede]` em `config.toml`). A página do convidado só abre nele mesmo. Reserve um IP fixo para o principal no roteador.
 - Para trocar o código, apague `dados/rede.json` e `dados/rede.pem`, reabra a Helena e conecte os aparelhos de novo.

@@ -10,7 +10,7 @@ Os exemplos usam o nome Helena; o seu pode ser outro.
 - Frase cortada no meio ("apaga a luz do...")? Ela espera o resto por uns 2 s.
 - Nome da casa mal entendido? Ela pergunta "Você quis dizer...?".
 - Ações sensíveis pedem "confirmo".
-- "Modo jogo" libera a VRAM do LLM; o próximo pedido complexo o recarrega.
+- "Modo jogo" libera a VRAM do LLM; o próximo pedido complexo o recarrega. Ele liga sozinho uns 5 segundos depois de um jogo abrir e desliga quando o jogo fecha. Ela reconhece os jogos das lojas, os que o próprio Windows já identificou, emuladores, jogos de VR e os feitos na Unreal e na Unity. Se faltar algum, ponha o nome em `programas`, em `[jogos]`; para não ligar sozinho, `automatico = false`.
 
 ## O que dá para pedir
 - "Timer de 10 minutos", "Me lembra amanhã às oito de levar o lixo", "Todo dia às sete me lembra do remédio".
@@ -25,6 +25,8 @@ Os exemplos usam o nome Helena; o seu pode ser outro.
 - Onde ficam: só com coisas da casa e o cômodo dito, vira um script do Home Assistant; o que dispara sozinho vira automação lá, e funciona com este PC desligado. O que usa computador, pesquisa ou fala, ou não diz o cômodo, fica neste PC, em `dados/agenda.json`.
   No Home Assistant, os nomes terminam em "(Helena)", e ela só altera ou apaga o que ela mesma criou. A chave precisa ser de um administrador.
 - Fechadura, portão, garagem e alarme nunca entram em rotina que dispara sozinha; numa rotina por frase, precisam ser pedidos à parte.
+- Webcam: "Olha pela webcam e me diz o que você vê", "Você consegue me ver?", "O que eu tenho na mão?", "Tira uma foto minha". Ela tira uma foto, mostra na conversa e conta o que aparece. "Mostra a webcam" abre ao vivo por até 3 minutos; "fecha a webcam" encerra.
+  Vale a do aparelho em que você está; diga o cômodo para outra: "o que você vê na webcam da sala?". Nesse caso, ela avisa em voz alta lá. A câmera só abre quando alguém com permissão pede, e nada é gravado em disco. Para proibir: `ativa = false` em `[webcam]`.
 - "Qual a cotação do dólar?", "Vai chover amanhã em Curitiba?": pesquisa na internet; o texto da pesquisa sai deste PC. Ela avisa que está pesquisando (se qualquer pedido demorar, toca um som baixinho e avisa; para tirar o som, `som_de_espera = false` em `[voz]`), consulta vários buscadores e lê até três páginas. O tempo máximo fica em `[pesquisa]`, no `config.toml`.
 
 ## Agenda de cada pessoa

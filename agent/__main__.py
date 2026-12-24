@@ -68,6 +68,7 @@ class Agent(Routines, Calling, Identity):
         from .ha import HA
         from .llm import LLM
         from .people import People
+        from .webcam import Webcams
         self.ha = HA(dry)
         self.pc = pcmod.PC(None, dry)
         try:
@@ -88,6 +89,7 @@ class Agent(Routines, Calling, Identity):
         self.main, self.room, self.rooms = self, None, {}   # rooms: aparelhos em outros cômodos (rooms.py)
         self.wake_lock = threading.Lock()
         self.woke = (0.0, None, "")            # quem atendeu o último "Helena", e o que ouviu
+        self.pc.webcams = Webcams(self)
         self.fresh()
         self.extras.summon = self.summon
 
@@ -246,7 +248,7 @@ class Agent(Routines, Calling, Identity):
                 said.append(s)
                 self.speaker.say(s)
         # Passou de 3 s sem dizer nada: avisa que está cuidando do pedido.
-        busy = "Só um instantinho, estou olhando a câmera." if re.search(r"\b(?:foto|camera|imagem)\b", norm(text)) else "Só um instantinho, já estou vendo pra você."
+        busy = "Só um instantinho, estou olhando a câmera." if re.search(r"\b(?:foto|camera|imagem|web ?c[ah]\w*)\b", norm(text)) else "Só um instantinho, já estou vendo pra você."
         self.notice.cancel()
         self.notice = threading.Timer(3, lambda: said or say(busy))
         self.notice.daemon = True

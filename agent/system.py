@@ -9,7 +9,9 @@ LINK = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Star
 GAME_DIRS = ("\\steamapps\\common\\", "\\epic games\\", "\\xboxgames\\", "\\riot games\\", "\\gog games\\",
              "\\gog galaxy\\games\\", "\\ea games\\", "\\ubisoft game launcher\\games\\", "\\battle.net\\games\\")
 NOT_GAME = {"wallpaper32.exe", "wallpaper64.exe", "epicgameslauncher.exe", "riotclientservices.exe", "steamwebhelper.exe",
-            "riotclientux.exe", "blender.exe", "obs64.exe", "ui32.exe"}
+            "riotclientux.exe", "blender.exe", "obs64.exe", "ui32.exe", "launchbox.exe", "bigbox.exe", "losslessscaling.exe", "vroidstudio.exe", "unity.exe", "unity hub.exe",
+            "unrealeditor.exe", "crashpad_handler.exe", "crs-handler.exe", "unitycrashhandler64.exe", "unitycrashhandler32.exe", "crashreportclient.exe"}
+NOT_DIRS = ("\\epic games\\launcher\\", "\\epic games\\ue_", "\\common\\steamvr\\", "\\common\\steamworks shared\\", "\\oculus\\support\\", "\\rewasd\\", "\\_commonredist\\")
 
 
 def open_ui():
@@ -83,33 +85,72 @@ def path_of(pid):
     return b.value if code.value == 259 else ""      # 259: ainda rodando
 
 
-def is_game(path):
-    exe = path.lower().rsplit("\\", 1)[-1]
-    extra = {x.lower() for x in CFG.get("jogos", {}).get("programas", [])}
-    return exe in extra or exe not in NOT_GAME and any(d in path.lower() for d in GAME_DIRS)
+def known_games():
+    """O que o Windows já reconheceu como jogo (a lista da Game Bar, que vale para qualquer pasta) e as bibliotecas de VR da Meta."""
+    import winreg as w
+    exes, dirs = set(), set()
+
+    def each(path, value, found):
+        try:
+            with w.OpenKey(w.HKEY_CURRENT_USER, path) as k:
+                for i in range(w.QueryInfoKey(k)[0]):
+                    try:
+                        with w.OpenKey(k, w.EnumKey(k, i)) as x:
+                            if v := str(w.QueryValueEx(x, value)[0]):
+                                found(v.lower())
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    each(r"System\GameConfigStore\Children", "MatchedExeFullPath", exes.add)
+    each(r"Software\Oculus VR, LLC\Oculus\Libraries", "OriginalPath", lambda v: dirs.add(v.rstrip("\\") + "\\software\\"))
+    return exes, dirs
+
+
+def is_game(path, known=((), ())):
+    p = path.lower()
+    exe = p.rsplit("\\", 1)[-1]
+    if exe in {x.lower() for x in CFG.get("jogos", {}).get("programas", [])}:
+        return True
+    if not p or exe in NOT_GAME or any(d in p for d in NOT_DIRS) or p.startswith(os.environ.get("SYSTEMROOT", r"C:\Windows").lower() + "\\"):
+        return False
+    return p in known[0] or p.startswith(tuple(known[1])) or any(d in p for d in GAME_DIRS) \
+        or exe.endswith(("-win64-shipping.exe", "-wingdk-shipping.exe")) or os.path.exists(path[:-len(exe)] + "UnityPlayer.dll")     # feito na Unreal ou na Unity
 
 
 class Watch:
-    """Liga o modo jogo quando um jogo fica em primeiro plano e sai quando ele fecha."""
+    """Liga o modo jogo quando um jogo abre, mesmo sem estar na frente, e sai quando ele fecha."""
 
     def __init__(self, agent, log):
-        self.a, self.log, self.pid, self.path, self.seen, self.fails = agent, log, None, "", 0, {}
+        self.a, self.log, self.pid, self.path, self.fails = agent, log, None, "", {}
+        self.seen, self.gone, self.known, self.fresh = {}, 0, ((), ()), 0.0
+
+    def open_games(self):
+        """{pid: programa} dos jogos com janela aberta agora."""
+        from .pc import windows
+        if time.time() - self.fresh > 30:      # o Windows aprende jogos novos enquanto eles rodam
+            self.known, self.fresh = known_games(), time.time()
+        return {pid: path for pid, path in {full_path(h) for h, _, _ in windows()} if is_game(path, self.known)}
 
     def game(self):
-        from .pc import foreground
-        if self.pid:
-            if path_of(self.pid) != self.path:
-                self.pid = None
-                if self.a.gaming == "auto":
-                    self.a.game_mode(False)
+        if self.pid and path_of(self.pid) == self.path:
             return
-        h = foreground()
-        pid, path = full_path(h) if h else (0, "")
-        self.seen = self.seen + 1 if is_game(path) else 0
-        if self.seen >= 3:
-            self.pid, self.path, self.seen = pid, path, 0
+        now = self.open_games()
+        self.seen = {pid: self.seen.get(pid, 0) + 1 for pid in now}
+        ready = next((pid for pid, n in self.seen.items() if n >= 2), None)     # um atualizador que abre e some não conta
+        if self.pid:                           # fechou; mas o iniciador do jogo pode ter aberto o jogo de verdade
+            self.gone = 0 if now else self.gone + 1
+            if ready:
+                self.pid, self.path, self.gone = ready, now[ready], 0
+            elif self.gone >= 2:
+                self.pid, self.gone = None, 0
+                if self.a.gaming == "auto":
+                    self.log("[o jogo fechou]")
+                    self.a.game_mode(False)
+        elif ready:
+            self.pid, self.path = ready, now[ready]
+            self.log(f"[jogo detectado: {self.path.rsplit(chr(92), 1)[-1]}]")
             if not self.a.gaming:
-                self.log(f"[jogo detectado: {path.rsplit(chr(92), 1)[-1]}]")
                 self.a.game_mode(True, "auto")
 
     def services(self):

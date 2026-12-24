@@ -1,12 +1,12 @@
 """Testes que não precisam de placa de vídeo, microfone nem Home Assistant: python -m unittest discover testes"""
-import json, sys, threading, time, unittest
+import io, json, sys, threading, time, unittest
 from pathlib import Path
 from datetime import datetime
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-from agent import agenda, audio, calling, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa, rotinas, ui
+from agent import agenda, audio, calling, cerebro, compromissos, configurar, extras, fast, ha, interfone, llm, pesquisa, rooms, rotinas, ui, webcam
 from agent import ha as ha_mod
 from agent import __main__ as principal, people as pessoas
 from agent.common import merge, norm
@@ -786,6 +786,285 @@ card 2: Device [USB PnP Sound Device], device 0: USB Audio [USB Audio]
         self.assertEqual(self.c.choose(found, "alc897")["card"], 0)
         self.assertIsNone(self.c.choose(found, "jabra"))
         self.assertIsNone(self.c.choose(self.c.cards(""), ""))
+
+
+class Webcam(unittest.TestCase):
+    """Aparelhos de mentira; a imagem também."""
+
+    def setUp(self):
+        from types import SimpleNamespace as N
+        from PIL import Image
+        def jpeg(color):
+            b = io.BytesIO()
+            Image.effect_noise((320, 180), 60 if color else 1).point(lambda v: v if color else 2).convert("RGB").save(b, "JPEG")
+            return b.getvalue()
+        self.jpeg, test = jpeg, self
+        class Eye:
+            NoCamera, has, dark = type("NoCamera", (RuntimeError,), {}), True, False
+            def cameras(self, name=""):
+                return [("Teste", "x")] if self.has else []
+            def frames(self, seconds=0, name="", going=lambda: True):
+                yield jpeg(not self.dark)
+        def device(room, place, cam=None):
+            said = []
+            live = N(live=None, photos=[], photo=lambda label, b: test.shown.append((room, label)), camera=lambda n, s=None: test.shown.append((room, n)))
+            return N(room=room, place=lambda: place, online=lambda: True, cam=cam, said=said, speaker=N(say=said.append), person="Ana", ui=live, serving=None)
+        self.shown = []
+        self.eye, self.main = Eye(), device(None, "Escritório")
+        self.sala, self.tablet = device("Sala", "Sala", N(has=True, frames=lambda s, g: iter([jpeg(True)]))), device("Tablet", "Escritório", N(has=False))
+        self.main.rooms = {"Sala": self.sala, "Tablet": self.tablet}
+        self.main.llm = N(ask=lambda img, q: "Vejo um teste.")
+        self.w = webcam.Webcams(self.main, self.eye)
+
+    def test_entende_o_pedido(self):
+        for text, want in (("Olha pela webcam", ("look", "")), ("O que você está vendo na webcam?", ("look", "")), ("Mostra a webcam da sala", ("show", "Sala")), ("Abre a web cam", ("show", "")),
+                           ("Você consegue me ver?", ("look", "")), ("O que eu tenho na mão?", ("look", "")), ("O que eu tô te mostrando?", ("look", "")), ("Tira uma foto minha", ("look", "")), ("Fecha a webcam", ("close", "")),
+                           ("Mostra a câmera do computador", ("show", "computador")), ("Quem está na webcam do quarto?", ("look", "quarto")), ("Quero ver a webcam", ("show", "")),
+                           ("Dá uma olhada pela câmera do meu PC e me diz a cor do objeto redondo", ("look", "meu pc")), ("Mostra a câmera da rua", None), ("O que você vê na tela?", None), ("Quando a webcam ligar, acende a luz", None), ("Abre a persiana", None)):
+            self.assertEqual(self.w.said(norm(text)), want, text)
+
+    def test_escolhe_a_camera(self):
+        w = self.w
+        self.assertIs(w.pick(), self.main)
+        self.assertIs(w.pick("sala"), self.sala)
+        self.main.serving = self.sala
+        self.assertIs(w.pick(), self.sala)
+        self.assertIs(w.pick("computador principal"), self.main)
+        self.main.serving = self.tablet                # sem câmera, no mesmo cômodo do principal
+        self.assertIs(w.pick(), self.main)
+        with self.assertRaisesRegex(RuntimeError, "Não tenho webcam no quarto"):      # nunca abre outra no lugar
+            w.pick("quarto")
+        self.eye.has = False
+        self.assertIs(w.pick(), self.sala)
+        self.sala.cam.has = False
+        with self.assertRaisesRegex(RuntimeError, "Não achei nenhuma webcam"):
+            w.pick()
+
+    def test_avisa_no_outro_comodo(self):
+        self.assertEqual(self.w.look("", "o que você vê?"), "Vejo um teste.")
+        self.assertEqual((self.main.said, self.sala.said), ([], []))
+        self.w.look("sala")
+        self.assertEqual(self.sala.said, ["Aviso: Ana abriu a webcam daqui."])
+        self.w.show("sala")
+        self.assertEqual(len(self.sala.said), 2)
+        self.assertEqual(self.shown, [(None, "Webcam: computador principal"), (None, "Webcam: Sala"), (None, "Webcam: Sala")])     # na tela de quem pediu
+
+    def test_imagem_escura(self):
+        self.eye.dark = True
+        self.assertIn("tampa", self.w.look())
+
+    def test_pela_rede(self):
+        """Convidado de verdade (helena_sala.Room.film) e principal de verdade (Remote), ligados por filas."""
+        import importlib, queue
+        from types import ModuleType, SimpleNamespace as N
+        try:
+            import sounddevice
+        except (ImportError, OSError):
+            sys.modules["sounddevice"] = ModuleType("sounddevice")
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "satelite"))
+        sala = importlib.import_module("helena_sala")
+        big = bytes(range(256)) * 500                  # 128 mil bytes: três pedaços
+        g = sala.Room.__new__(sala.Room)
+        g.q, g.on, g.eye, g.shows, g.lens = queue.Queue(60), True, True, set(), threading.Lock()
+        opened = []
+        def frames(seconds=0, going=lambda: True):
+            opened.append(1)
+            try:
+                while going():
+                    yield big
+                    if not seconds:
+                        return
+                    time.sleep(0.02)
+            finally:
+                opened.pop()
+        link = N(alive=True, put=lambda k, d=b"": g.asked(d))
+        r = webcam.Remote(link, True)
+        def pump():
+            while link.alive:
+                try:
+                    k, d = g.q.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                self.assertLessEqual(len(d), rooms.MAX)
+                r.feed(d)
+        threading.Thread(target=pump, daemon=True).start()
+        with mock.patch.object(sala.webcam, "frames", frames):
+            self.assertEqual(list(r.frames()), [big])
+            live = r.frames(60)
+            self.assertEqual([next(live) for _ in range(3)], [big] * 3)
+            live.close()                               # fechou a tela: a câmera de lá apaga
+            end = time.time() + 2
+            while opened and time.time() < end:
+                time.sleep(0.01)
+            self.assertEqual((opened, r.waiting), ([], {}))
+            g.eye = False
+            with self.assertRaisesRegex(RuntimeError, "desligada"):
+                list(r.frames())
+            self.assertEqual(opened, [])
+        link.alive = False
+
+
+class ChamadoNaCasa(unittest.TestCase):
+    """O lembrete pergunta em todos os aparelhos; quem responde em um segue só nele."""
+
+    def setUp(self):
+        from types import SimpleNamespace as N
+        self.store = N(lock=threading.RLock(), save=lambda: None, d={"chamando": []}, person=None, reminder_of=lambda x: x["text"], routine=lambda c: None)
+        main = None
+        def device(room):
+            a = calling.Calling.__new__(calling.Calling)
+            a.said, a.room, a.extras, a.ran = [], room, self.store, []
+            a.main = main or a
+            a.rooms = {}
+            a.people = N(all={"Ana": {"vozes": []}})
+            a.speaker = N(now=None, say=a.said.append, stop=lambda: a.said.append("(parou)"), talking=lambda: False)
+            a.recording, a.busy, a.active, a.person, a.pending, a.muted, a.icon, a.ui = [False], False, False, None, None, False, None, None
+            a.naming = a.awaiting = None
+            a.online, a.served, a.reset_identity = lambda: True, lambda who: True, lambda: setattr(a, "person", None)
+            a.run_steps = lambda steps, say, tell: a.ran.extend(steps)
+            a.init_calling()
+            return a
+        self.pc = main = device(None)
+        self.office, self.sala = device("Escritorio"), device("Sala")
+        self.pc.rooms = {"Escritorio": self.office, "Sala": self.sala}
+        self.all = [self.pc, self.office, self.sala]
+
+    def remind(self, **more):
+        self.store.d["chamando"].append({"who": "Ana", "text": "beber água", "t": time.time(), "tries": 0, "next": time.time(), "ringing": False, **more})
+        self.pc.summon()
+
+    ASK = "Ana, você está aí?"
+
+    def test_pergunta_em_todos_e_segue_em_um(self):
+        self.remind()
+        self.assertEqual([a.said for a in self.all], [[self.ASK]] * 3)
+        self.assertTrue(self.sala.answer("estou", False, None, self.sala.speaker.say))
+        self.assertIn("beber água", self.sala.said[-1])
+        self.assertEqual([a.said for a in (self.pc, self.office)], [[self.ASK, "(parou)"]] * 2)
+        self.assertEqual([a.active for a in self.all], [False, False, True])         # a conversa continua só na sala
+        for _ in range(3):
+            self.pc.summon()
+        self.assertEqual(sum(a.said.count(self.ASK) for a in self.all), 3)
+
+    def test_ocupado_entra_depois_sem_segurar_os_outros(self):
+        self.pc.recording[0] = True                    # barulho no microfone do PC
+        self.remind()
+        self.assertEqual([a.said for a in self.all], [[], [self.ASK], [self.ASK]])
+        self.pc.recording[0] = False
+        self.pc.summon()
+        self.pc.summon()
+        self.assertEqual([a.said for a in self.all], [[self.ASK]] * 3)
+
+    def test_aparelho_que_acabou_de_conectar(self):
+        room = self.pc.rooms.pop("Sala")
+        self.remind()
+        self.pc.rooms["Sala"] = room
+        self.pc.summon()
+        self.assertEqual(room.said, [self.ASK])
+
+    def test_saiu_do_escritorio_ha_pouco(self):
+        self.office.active, self.office.person, self.office.last_voice = True, "Ana", time.time() - 20
+        self.remind()
+        self.assertEqual([a.said for a in self.all], [[self.ASK]] * 3)
+
+    def test_no_meio_da_conversa(self):
+        self.office.active, self.office.person, self.office.last_voice = True, "Ana", time.time() - 3
+        self.remind()
+        self.assertIn("beber água", self.office.said[0])                             # está falando com ela: conta direto
+        self.assertEqual((self.pc.said, self.sala.said), ([], []))
+
+    def test_rotina_no_meio_da_conversa_roda(self):
+        self.office.active, self.office.person, self.office.last_voice = True, "Ana", time.time() - 3
+        self.remind(commands=["apaga a luz"])
+        self.assertEqual(self.office.said, [self.ASK])
+        self.office.answer("sim", False, None, self.office.speaker.say)
+        self.assertEqual(self.office.ran, ["apaga a luz"])
+
+    def test_nao_interrompe_outra_pessoa(self):
+        self.sala.active, self.sala.person, self.sala.last_voice = True, "Pedro", time.time() - 3
+        self.remind()
+        self.assertEqual([a.said for a in self.all], [[self.ASK], [self.ASK], []])
+
+    def test_mais_tarde_para_em_todos(self):
+        self.remind()
+        self.sala.answer("agora nao", False, None, self.sala.speaker.say)
+        self.pc.summon()
+        self.assertEqual(sum(a.said.count(self.ASK) for a in self.all), 3)
+        self.assertFalse(any(a.calling for a in self.all))
+        self.assertGreater(self.store.d["chamando"][0]["next"], time.time() + 500)
+
+    def test_sem_resposta_chama_de_novo(self):
+        self.remind()
+        for a in self.all:
+            a.calling["until"] = 0
+        self.pc.ring["until"] = 0
+        for _ in range(3):
+            self.pc.summon()
+        self.assertFalse(any(a.calling or a.active for a in self.all))
+        self.store.d["chamando"][0]["next"] = time.time()
+        self.pc.summon()
+        self.assertEqual([a.said.count(self.ASK) for a in self.all], [2, 2, 2])
+
+
+class ModoJogoSozinho(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace as N
+        from agent import system
+        self.system, self.modes = system, []
+        agent = N(gaming=None)
+        agent.game_mode = lambda on, how="manual": (self.modes.append(on), setattr(agent, "gaming", how if on else None))
+        self.agent, self.w = agent, system.Watch(agent, lambda *a: None)
+        self.open = {}
+        self.w.open_games = lambda: dict(self.open)
+        p = mock.patch.object(system, "path_of", lambda pid: self.open.get(pid, ""))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def steps(self, n):
+        for _ in range(n):
+            self.w.game()
+
+    def test_reconhece(self):
+        game = lambda p: self.system.is_game(p, ({r"d:\jogos\aventura\jogo.exe"}, {"s:\\vr\\software\\"}))
+        for p in (r"D:\Jogos\Aventura\jogo.exe", r"X:\Windows\Nome\Nome-Win64-Shipping.exe", r"D:\Jogos\Nome\Windows\Nome\Binaries\Win64\Nome-Win64-Shipping.exe", r"S:\VR\Software\estudio-nome\Nome.exe", r"X:\SteamLibrary\steamapps\common\Nome\Nome.exe", r"X:\qualquer\Nome\Binaries\Win64\Nome-Win64-Shipping.exe"):
+            self.assertTrue(game(p), p)
+        for p in ("", r"C:\Program Files (x86)\Epic Games\Launcher\Portal\EpicGamesLauncherMigrate.exe", r"X:\steamapps\common\SteamVR\bin\vrmonitor.exe", r"X:\steamapps\common\wallpaper_engine\wallpaper64.exe",
+                  r"C:\Program Files\Oculus\Support\oculus-client\Client.exe", r"C:\Program Files\Navegador\navegador.exe", r"C:\LaunchBox\Core\LaunchBox.exe"):
+            self.assertFalse(game(p), p)
+
+    def test_liga_e_desliga(self):
+        self.steps(3)
+        self.open = {7: "a.exe"}
+        self.steps(2)
+        self.assertEqual(self.modes, [True])
+        self.steps(5)
+        self.open = {}
+        self.steps(2)
+        self.assertEqual(self.modes, [True, False])
+
+    def test_iniciador_abre_o_jogo(self):
+        self.open = {7: "iniciador.exe"}
+        self.steps(2)
+        self.open = {}
+        self.steps(1)
+        self.open = {8: "jogo.exe"}
+        self.steps(6)
+        self.assertEqual(self.modes, [True])
+        self.assertEqual(self.w.pid, 8)
+
+    def test_abre_e_some(self):
+        self.open = {7: "atualizador.exe"}
+        self.steps(1)
+        self.open = {}
+        self.steps(3)
+        self.assertEqual(self.modes, [])
+
+    def test_quem_saiu_a_mao_nao_volta(self):
+        self.open = {7: "a.exe"}
+        self.steps(2)
+        self.agent.game_mode(False)
+        self.steps(5)
+        self.assertEqual(self.modes, [True, False])
 
 
 if __name__ == "__main__":

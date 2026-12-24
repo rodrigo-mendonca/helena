@@ -4,11 +4,13 @@ Cada um tem a própria conversa, mas casa, PC, LLM e pessoas são os mesmos.
 Segurança: TLS com certificado próprio, que o aparelho confere pela impressão digital, mais uma senha aleatória.
 As duas vão no código de conexão (dados/rede.json). Só aceita a rede local.
 Mensagens: 1 letra + tamanho (uint32) + dados. Do aparelho: A (som). Para o aparelho: V (voz), X (cale-se), P (vivo), N (código recusado).
+Webcam (webcam.py): W pede ao aparelho uma foto ou um vídeo; I traz a imagem em pedaços.
 Computador convidado: cada pedido da página dele chega em uma conexão própria, que se apresenta com "tela" e depois fala HTTP."""
 import base64, copy, hashlib, hmac, ipaddress, json, os, queue, re, secrets, select, socket, ssl, struct, subprocess, threading, time
 import numpy as np
 from .interfone import seen
 from .audio import FRAME, RATE, Echo, HighPass, Speaker, alike
+from .webcam import Remote
 from .common import CFG, NOME, ROOT, log, norm, save_json
 
 C = CFG.get("rede", {})
@@ -196,7 +198,7 @@ class RoomSpeaker(Speaker):
 def make_room(main, name):
     class Room(type(main)):
         def __init__(self):
-            self.main, self.room, self.rooms, self.link = main, name, {}, None
+            self.main, self.room, self.rooms, self.link, self.cam = main, name, {}, None, None
             for k in ("ha", "pc", "people", "extras"):
                 setattr(self, k, getattr(main, k))
             self.fast, self.llm = copy.copy(main.fast), copy.copy(main.llm)
@@ -307,6 +309,7 @@ class Server:
                 if not room:
                     return
                 link = Link(Wire(s, 10))
+                room.cam = Remote(link, hello.get("webcam") is True)
                 room.attach(link)
             link.put(b"P", b"R")               # R: sabe tirar o eco daqui, se o aparelho mandar o que tocou
             seen(name)
@@ -315,6 +318,8 @@ class Server:
                 kind, data = link.read()
                 if kind in (b"A", b"R") and len(data) > 5 and room.link is link:
                     room.sound_in(data, kind)
+                elif kind == b"I" and room.link is link:
+                    room.cam.feed(data)
         except (OSError, ValueError, struct.error, AttributeError) as e:   # ValueError: fechou enquanto lia
             if room:
                 log(f"[{room.room} desconectado: {str(e)[:80] or type(e).__name__}]")

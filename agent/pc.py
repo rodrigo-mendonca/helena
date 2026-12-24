@@ -51,12 +51,14 @@ TOOLS = [
        direction={"type": "string", "enum": ["left", "right", "up", "down", "center"]}),
     fn("pc_deskdive", "Testa agora se o acesso ao DeskDive (controle de tela e mouse) está funcionando"),
     fn("pc_look", "Olha a tela e responde uma pergunta sobre ela", ["question"], question=S),
+    fn("pc_webcam", "Webcam de um computador da casa: olha e conta o que vê, para 'olha pela webcam', 'você me vê?', 'o que eu tenho na mão?'. live=true só mostra ao vivo na tela. "
+       "place: cômodo, só se disserem. Câmeras de segurança não são por aqui.", ["question"], question=S, place=S, live={"type": "boolean"}),
     fn("pc_lock", "Bloqueia a tela do computador"),
     fn("pc_power", "Desliga, reinicia ou suspende este computador", ["action"],
        action={"type": "string", "enum": ["shutdown", "restart", "sleep"]}),
 ]
 READ = {"pc_list_windows", "pc_look", "pc_deskdive"}
-QUICK = {"pc_volume", "pc_media", "pc_list_windows"}     # não dependem da janela que está na frente
+QUICK = {"pc_volume", "pc_media", "pc_list_windows", "pc_webcam"}     # não dependem da janela que está na frente
 
 
 def windows():
@@ -104,6 +106,7 @@ def tap(*codes):
 
 class PC:
     said, trace, held = Own(str), Own(list), Own(bool)     # do pedido em andamento
+    webcams = None           # webcam.py
     taped = Own()            # lista: em vez de agir, anota o que faria (rotinas.py)
 
     def __init__(self, vision, dry=False):
@@ -152,6 +155,9 @@ class PC:
             r = True, getattr(self, name)(**args) or "ok"
         self.trace.append((name, args, r[1]))
         return r
+
+    def pc_webcam(self, question="", place="", live=False):
+        return self.webcams.show(place) if live else self.webcams.look(place, self.said or question)
 
     def hold(self):
         """Mouse, teclado e janelas são um só: até o pedido acabar, outra conversa não mexe. Senão, um texto cairia na janela errada."""

@@ -2,3 +2,4 @@ numpy
 sounddevice
 livekit==1.4.0
 pycaw
+av==18.1.1

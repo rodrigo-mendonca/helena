@@ -179,7 +179,7 @@ def main():
     if not code:
         forever("Falta o código. No computador principal: ícone da Helena > Conectar outro aparelho. Coloque em HELENA_CODIGO, nas configurações deste aplicativo.")
     base.MIC_RATES, base.OUT_RATES = (48000, 16000), (48000, 24000)     # a conversão daqui é melhor que a do ALSA
-    a = argparse.Namespace(codigo=code, sala=room or "Servidor", microfone="", caixa="")
+    a = argparse.Namespace(codigo=code, sala=room or "Servidor", microfone="", caixa="", webcam=os.environ.get("HELENA_WEBCAM", "sim").strip().lower() != "nao")
     try:
         base.json.loads(base.base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)))["d"]
     except (ValueError, KeyError, TypeError):

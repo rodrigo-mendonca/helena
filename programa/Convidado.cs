@@ -15,6 +15,7 @@ using System.Windows.Forms;
 class Convite : Form
 {
     readonly TextBox code = new TextBox { Multiline = true, Width = Tema.Px(590), Height = Tema.Px(110), AccessibleName = "Código" }, room = new TextBox { Width = Tema.Px(300), AccessibleName = "Cômodo" };
+    readonly CheckBox webcam = new CheckBox { Text = "Ela pode usar a webcam deste computador, quando alguém da casa pedir", Checked = true, AutoSize = true, Font = Tema.Normal, ForeColor = Tema.Escuro, Margin = new Padding(0, Tema.Px(14), 0, 0) };
 
     static string Saved { get { return Path.Combine(Helena.Root, "convidado.json"); } }
     public static bool Exists { get { return File.Exists(Saved); } }
@@ -26,7 +27,7 @@ class Convite : Form
 
     Convite()
     {
-        Tema.Vestir(this, "Ligar ao computador principal", 680, 470);
+        Tema.Vestir(this, "Ligar ao computador principal", 680, 520);
         var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(Tema.Px(24), Tema.Px(12), Tema.Px(24), 0) };
         p.Controls.Add(Line("Código", true));
         p.Controls.Add(Line("No computador principal: ícone da assistente perto do relógio > Conectar outro aparelho... Copie o código e cole aqui.", false));
@@ -34,6 +35,7 @@ class Convite : Form
         p.Controls.Add(Line("Em que cômodo fica este computador?", true));
         p.Controls.Add(Line("Use o nome da área no Home Assistant, como Quarto. Cada aparelho precisa de um nome diferente.", false));
         p.Controls.Add(room);
+        p.Controls.Add(webcam);
         var foot = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Tema.Px(58), FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 0, Tema.Px(18), 0) };
         Button ok = Tema.Botao("Conectar", true), no = Tema.Botao("Cancelar", false);
         no.DialogResult = DialogResult.Cancel;
@@ -46,6 +48,7 @@ class Convite : Form
             {
                 var old = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(File.ReadAllText(Saved));
                 code.Text = old["codigo"]; room.Text = old["sala"];
+                webcam.Checked = !old.ContainsKey("webcam") || old["webcam"] != "nao";
             }
             catch (Exception) { }                                 // arquivo estragado: a pessoa digita de novo
     }
@@ -73,7 +76,7 @@ class Convite : Form
         Cursor = Cursors.Default;
         if (!found && !Helena.Ask("Não encontrei o computador principal. Confira se ele está ligado, com a assistente aberta, e na mesma rede.\n\nGravar assim mesmo?")) return;
         Directory.CreateDirectory(Helena.Root);
-        File.WriteAllText(Saved, new JavaScriptSerializer().Serialize(new Dictionary<string, string> { { "codigo", c }, { "sala", r } }), new UTF8Encoding(false));
+        File.WriteAllText(Saved, new JavaScriptSerializer().Serialize(new Dictionary<string, string> { { "codigo", c }, { "sala", r }, { "webcam", webcam.Checked ? "sim" : "nao" } }), new UTF8Encoding(false));
         DialogResult = DialogResult.OK;
     }
 
@@ -106,7 +109,7 @@ class Convidado : IDisposable
         waiting = ThreadPool.RegisterWaitForSingleObject(close, (s, late) => quit(), null, -1, true);
         var m = new ContextMenuStrip();
         m.Items.Add("Abrir a tela", null, (s, e) => Open());
-        m.Items.Add("Trocar o código ou o cômodo...", null, (s, e) => change());
+        m.Items.Add("Trocar o código, o cômodo ou a webcam...", null, (s, e) => change());
         var auto = new ToolStripMenuItem("Iniciar com o Windows") { Checked = File.Exists(Helena.StartLink) };
         auto.Click += (s, e) => { if (auto.Checked) File.Delete(Helena.StartLink); else Helena.Shortcut(Helena.StartLink, Helena.Exe, "--inicio"); auto.Checked = File.Exists(Helena.StartLink); };
         m.Items.Add(auto);
